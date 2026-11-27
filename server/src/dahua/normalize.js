@@ -41,7 +41,7 @@ const COR = { white: 'Branco', black: 'Preto', gray: 'Cinza', grey: 'Cinza', sil
 const TIPO = { salooncar: 'Passeio', saloncar: 'Passeio', saloon: 'Passeio', microcar: 'Passeio', minicar: 'Passeio', oilcar: 'Caminhão-tanque',
   tankcar: 'Caminhão-tanque', largecar: 'Caminhão', midcar: 'Utilitário', mediumbus: 'Micro-ônibus', smallbus: 'Micro-ônibus', lighttruck: 'Caminhão leve',
   mediumtruck: 'Caminhão', heavytruck: 'Caminhão', dumptruck: 'Caminhão', trailer: 'Carreta', tractor: 'Trator', passengercar: 'Passeio', 'passenger car': 'Passeio', car: 'Passeio', sedan: 'Passeio', hatchback: 'Passeio', suv: 'SUV', mpv: 'Minivan',
-  minivan: 'Minivan', van: 'Van', pickup: 'Caminhonete', 'pickup truck': 'Caminhonete', truck: 'Caminhão', largetruck: 'Caminhão', 'large truck': 'Caminhão',
+  minivan: 'Minivan', van: 'Van', pickup: 'Caminhonete', 'pickup truck': 'Caminhonete', pickuptruck: 'Caminhonete', truck: 'Caminhão', largetruck: 'Caminhão', 'large truck': 'Caminhão',
   smalltruck: 'Caminhão leve', bus: 'Ônibus', largebus: 'Ônibus', minibus: 'Micro-ônibus', motorcycle: 'Motocicleta', motor: 'Motocicleta',
   nonmotor: 'Não motorizado', bicycle: 'Bicicleta', tricycle: 'Triciclo', unknown: null };
 const tr = (map, v) => {

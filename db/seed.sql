@@ -18,6 +18,21 @@ INSERT INTO analiticos (chave, nome, grupo, descricao, infracao, destaque) VALUE
  ('anpr',           'ANPR · leitura de placa',    'traf', 'Leitura de placa de todos os veículos.', 0, 0)
 ON DUPLICATE KEY UPDATE nome=VALUES(nome), grupo=VALUES(grupo), descricao=VALUES(descricao), infracao=VALUES(infracao), destaque=VALUES(destaque);
 
+-- EM LABORATÓRIO: IA rodando NO SERVIDOR sobre a foto que chega (não vem da câmera).
+-- gatilho = quais fotos cada um analisa: pelo analítico da câmera ("chaves") e/ou pela classificação do veículo ("veiculos").
+-- Aparecem só na tela Analíticos e nunca geram registro. Chave Habilitado (coluna ativo): Não por padrão; com Sim o servidor
+-- passa a olhar as fotos do gatilho (hoje só conta, pois nenhum algoritmo está ligado).
+-- Para liberar um deles: troque o 1 de "laboratorio" por 0 e rode  npm run db:init  (ou o atualizar.sh).
+INSERT INTO analiticos (chave, nome, grupo, descricao, infracao, destaque, ativo, laboratorio, execucao, gatilho) VALUES
+ ('crianca_banco', 'Criança no banco dianteiro', 'cond', 'Criança menor de 10 anos no banco do passageiro (CTB art. 64 e 168).', 1, 0, 0, 1, 'servidor',
+   '{"chaves":["cinto","passageiro","celular"]}'),
+ ('crianca_moto',  'Criança na moto',            'moto', 'Criança menor de 10 anos transportada na moto (CTB art. 244, V).', 1, 0, 0, 1, 'servidor',
+   '{"chaves":["capacete","sobrecarga"],"veiculos":["Motocicleta"]}'),
+ ('cacamba',       'Pessoas na caçamba',         'cond', 'Passageiros no compartimento de carga (CTB art. 230, II). Por enquanto só separa as caminhonetes; nenhum algoritmo previsto.', 1, 0, 0, 1, 'servidor',
+   '{"veiculos":["Caminhonete"]}')
+ON DUPLICATE KEY UPDATE nome=VALUES(nome), grupo=VALUES(grupo), descricao=VALUES(descricao), infracao=VALUES(infracao),
+  laboratorio=VALUES(laboratorio), execucao=VALUES(execucao), gatilho=VALUES(gatilho);  -- "ativo" (Habilitado) nasce Não e depois é a tela que manda
+
 -- Códigos do HTTP API (eventManager / snapManager) e do ITSAPI (ViolationType).
 -- Se a câmera mandar um código que não está aqui, ele aparece em Diagnóstico > Eventos brutos;
 -- basta incluir a linha correspondente.

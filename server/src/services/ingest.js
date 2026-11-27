@@ -4,6 +4,7 @@ import path from 'node:path';
 import { config } from '../config.js';
 import { q, one } from '../db.js';
 import { broadcast } from '../ws.js';
+import { avaliar } from './laboratorio.js';
 
 let codeMap = new Map();
 let analiticos = new Map();
@@ -53,9 +54,11 @@ export async function ingest({ camera, origem, ev, imagens = [], raw = '' }) {
       chave = codeMap.get(viol.toLowerCase());
     }
   }
+  // analíticos que rodam no servidor (Em laboratório) olham a foto antes de decidir se grava — inclusive ANPR não gravado
+  avaliar(analiticos, { camera, ev, chave, imagens });
   const an = chave ? analiticos.get(chave) : null;
   const semAnpr = chave === 'anpr' && !config.salvarAnpr; // SALVAR_ANPR=0 no .env (servidor com disco limitado)
-  const desativado = (an && !an.ativo) || semAnpr;
+  const desativado = (an && (!an.ativo || an.laboratorio)) || semAnpr;
   const bruto = await q('INSERT INTO eventos_brutos (camera_id, origem, codigo, imagens, payload, erro) VALUES (?,?,?,?,?,?)', [
     camera?.id || null, origem, String(ev.codigo).slice(0, 80), imagens.length, semAnpr ? null : String(raw).slice(0, 60000),
     !chave ? 'Código sem mapeamento em analitico_codigos' : semAnpr ? 'ANPR não gravado (SALVAR_ANPR=0)' : desativado ? 'Analítico desativado (não gravado)' : null,

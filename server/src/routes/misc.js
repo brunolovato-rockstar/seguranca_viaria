@@ -5,6 +5,7 @@ import { requireAdmin } from '../auth.js';
 import { getCaptura, setCaptura, getStatus } from '../services/cameraManager.js';
 import { config } from '../config.js';
 import { loadCatalog } from '../services/ingest.js';
+import { contadores, temModelo } from '../services/laboratorio.js';
 
 export const miscRouter = express.Router();
 
@@ -42,19 +43,27 @@ miscRouter.get('/mapa', async (req, res) => {
 });
 
 miscRouter.get('/analiticos', async (req, res) => {
-  const an = await q('SELECT * FROM analiticos ORDER BY destaque DESC, grupo, nome');
+  // ?todos=1 (tela Analíticos) inclui os "em laboratório"; o resto do sistema só vê os liberados
+  const an = await q(`SELECT * FROM analiticos ${req.query.todos ? '' : 'WHERE laboratorio = 0'} ORDER BY destaque DESC, grupo, nome`);
   const codes = await q('SELECT * FROM analitico_codigos ORDER BY codigo');
   const uso = await q('SELECT chave, COUNT(*) n FROM camera_analiticos GROUP BY chave');
   const hoje = await q('SELECT chave, COUNT(*) n FROM eventos WHERE ocorrido_em >= CURDATE() GROUP BY chave');
+  const lab = contadores();
   for (const a of an) {
     a.codigos = codes.filter((c) => c.chave === a.chave).map((c) => c.codigo);
     a.cameras = uso.find((u) => u.chave === a.chave)?.n || 0;
     a.hoje = Number(hoje.find((h) => h.chave === a.chave)?.n || 0);
+    if (a.execucao === 'servidor') {
+      try { a.gatilho = JSON.parse(a.gatilho || '{}'); } catch { a.gatilho = {}; }
+      a.lab = lab[a.chave] || { elegiveis: 0, ultimo: null };
+      a.lab.modelo = temModelo(a.chave);
+    }
   }
   res.json(an);
 });
 
-/** Liga/desliga a GRAVAÇÃO de um analítico (desligado: o evento chega, mas não vira registro). */
+/** Liga/desliga a GRAVAÇÃO de um analítico (desligado: o evento chega, mas não vira registro).
+ *  Em laboratório: liga/desliga a execução no servidor (nunca grava registro). */
 miscRouter.put('/analiticos/:chave', requireAdmin, async (req, res) => {
   await q('UPDATE analiticos SET ativo=? WHERE chave=?', [req.body?.ativo ? 1 : 0, req.params.chave]);
   await loadCatalog(true);

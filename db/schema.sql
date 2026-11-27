@@ -39,7 +39,10 @@ CREATE TABLE IF NOT EXISTS analiticos (
   descricao VARCHAR(200) NULL,
   infracao  TINYINT(1)   NOT NULL DEFAULT 1,    -- 0 = só informativo (ANPR, congestionamento)
   destaque  TINYINT(1)   NOT NULL DEFAULT 0,
-  ativo     TINYINT(1)   NOT NULL DEFAULT 1
+  ativo     TINYINT(1)   NOT NULL DEFAULT 1,
+  laboratorio TINYINT(1) NOT NULL DEFAULT 0,    -- 1 = ainda em desenvolvimento: aparece só em Analíticos, não grava
+  execucao  ENUM('camera','servidor') NOT NULL DEFAULT 'camera',  -- onde a IA roda
+  gatilho   VARCHAR(300) NULL                   -- (servidor) quais fotos analisar: {"chaves":[...]} e/ou {"veiculos":[...]}
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Código que a câmera envia  ->  analítico do sistema (editável, sem mexer no código)

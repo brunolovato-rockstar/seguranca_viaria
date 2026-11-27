@@ -62,7 +62,7 @@ function eventText(code, idx) {
     `Events[0].Object.BoundingBox[1]=4000`,
     `Events[0].Object.BoundingBox[2]=${6500 + Math.floor(Math.random() * 1000)}`,
     `Events[0].Object.BoundingBox[3]=7600`,
-    `Events[0].Vehicle.Category=${code === 'TrafficNonMotorWithoutSafehat' ? 'Motorcycle' : rnd(['Passenger Car', 'SUV', 'Truck'])}`,
+    `Events[0].Vehicle.Category=${code === 'TrafficNonMotorWithoutSafehat' ? 'Motorcycle' : rnd(['Passenger Car', 'SUV', 'Truck', 'Pickup'])}`,
   ].join('\r\n');
 }
 

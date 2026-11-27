@@ -26,6 +26,15 @@ await conn.query(`USE \`${name}\``);
 
 console.log('→ Tabelas (db/schema.sql)');
 await conn.query(fs.readFileSync(path.join(dbDir, 'schema.sql'), 'utf8'));
+// colunas novas em bancos já existentes (MySQL não tem ADD COLUMN IF NOT EXISTS)
+const addCol = async (tabela, coluna, def) => {
+  const [[c]] = await conn.query('SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND COLUMN_NAME=?', [name, tabela, coluna]);
+  if (!c.n) { await conn.query(`ALTER TABLE \`${tabela}\` ADD COLUMN \`${coluna}\` ${def}`); console.log(`→ Coluna ${tabela}.${coluna} criada`); }
+};
+await addCol('analiticos', 'laboratorio', 'TINYINT(1) NOT NULL DEFAULT 0');
+await addCol('analiticos', 'execucao', "ENUM('camera','servidor') NOT NULL DEFAULT 'camera'");
+await addCol('analiticos', 'gatilho', 'VARCHAR(300) NULL');
+
 console.log('→ Analíticos e códigos (db/seed.sql)');
 await conn.query(fs.readFileSync(path.join(dbDir, 'seed.sql'), 'utf8'));
 
