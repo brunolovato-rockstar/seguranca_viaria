@@ -1,0 +1,107 @@
+// Receptor das câmeras Pumatronix ITSCAM (aba Equipamento > Servidores > Cliente REST API).
+// A câmera faz POST para  http://<servidor>/itscam/<chave_envio>  com o corpo JSON padrão da câmera:
+//   { cameraId, equipmentId, registerId, timestamp, latitude, longitude, recognitionList, imageList }
+// recognitionList: [{ imageIndex, plateInfo:{plate, plateProbability[], plateBoundingBox[x,y,w,h]} } |
+//                   { imageIndex, vehicleInfo:{vehicleType, vehicleBoundingBox, vehicleBrand, vehicleColor, ...} }]
+// imageList: [ "<jpeg em base64>", ... ]   (uma por exposição; imageIndex aponta para ela)
+import express from 'express';
+import { q, one } from '../db.js';
+import { ingest } from '../services/ingest.js';
+import { tipoPt, corPt } from '../dahua/normalize.js';
+import { marcarRecebido } from '../services/cameraManager.js';
+
+export const itscamRouter = express.Router();
+itscamRouter.use(express.json({ limit: '60mb' }));
+
+/** Largura e altura de um JPEG (lê o marcador SOF), para converter as caixas em pixels. */
+export function jpegSize(buf) {
+  let i = 2;
+  while (i < buf.length - 9) {
+    if (buf[i] !== 0xff) { i++; continue; }
+    const m = buf[i + 1];
+    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
+const b64 = (s) => {
+  const t = String(s || '').replace(/^data:image\/\w+;base64,/, '');
+  return t.length > 100 ? Buffer.from(t, 'base64') : null;
+};
+const num = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? null : Number(v));
+const semUnknown = (v) => (v && !/^unknown$/i.test(v) ? v : null);
+const cap = (v) => (v ? v[0].toUpperCase() + v.slice(1) : v);
+
+/** caixa [x,y,w,h] em pixels → [x1,y1,x2,y2] na escala 0..8191 usada pela tela do registro */
+function caixa(bb, dim) {
+  if (!Array.isArray(bb) || bb.length < 4 || !dim || !(bb[2] > 0)) return null;
+  const [x, y, w, h] = bb.map(Number);
+  return [x / dim.w, y / dim.h, (x + w) / dim.w, (y + h) / dim.h].map((v) => Math.round(Math.min(Math.max(v, 0), 1) * 8191));
+}
+const dentro = (pb, vb) => Array.isArray(pb) && Array.isArray(vb) && vb[2] > 0
+  && pb[0] + pb[2] / 2 >= vb[0] && pb[0] + pb[2] / 2 <= vb[0] + vb[2] && pb[1] + pb[3] / 2 >= vb[1] && pb[1] + pb[3] / 2 <= vb[1] + vb[3];
+
+/** Corpo da ITSCAM → uma leitura por placa (cada uma com a foto da sua exposição). */
+export function fromItscam(body) {
+  const recs = Array.isArray(body.recognitionList) ? body.recognitionList : [];
+  const imgs = (Array.isArray(body.imageList) ? body.imageList : []).map(b64);
+  let quando = body.timestamp ? new Date(body.timestamp) : new Date();
+  if (Number.isNaN(quando.getTime()) || Math.abs(quando - Date.now()) > 7 * 86400000) quando = new Date(); // relógio da câmera muito errado: usa a hora de chegada
+  const placas = recs.filter((r) => r.plateInfo?.plate);
+  // corpo sem recognitionList (modelo antigo, só com "plate"): usa os campos do primeiro veículo
+  if (!placas.length && body.plate) placas.push({ imageIndex: 0, plateInfo: { plate: body.plate, plateProbability: body.plateProbability, plateBoundingBox: body.plateBoundingBox } });
+  return placas.map((r, n) => {
+    const idx = Number(r.imageIndex) || 0;
+    const veics = recs.filter((v) => v.vehicleInfo && (Number(v.imageIndex) || 0) === idx);
+    const v = (veics.find((x) => dentro(r.plateInfo.plateBoundingBox, x.vehicleInfo.vehicleBoundingBox)) || (veics.length === 1 ? veics[0] : null))?.vehicleInfo || {};
+    const probs = (Array.isArray(r.plateInfo.plateProbability) ? r.plateInfo.plateProbability : String(r.plateInfo.plateProbability || '').split(',')).map(Number).filter((x) => !Number.isNaN(x));
+    const img = imgs[idx] || imgs[0] || null;
+    const dim = img ? jpegSize(img) : null;
+    return {
+      codigo: 'ITSCAM_LPR',
+      ocorrido_em: quando,
+      placa: String(r.plateInfo.plate).toUpperCase().replace(/[^A-Z0-9]/g, '') || null,
+      placa_confianca: probs.length ? Math.round(Math.min(...probs) * 100) : null,
+      tipo_veiculo: tipoPt(semUnknown(v.vehicleType)) || null,
+      marca: cap(semUnknown(v.vehicleBrand)) || null,
+      modelo: cap(semUnknown(v.vehicleModel)) || null,
+      cor_veiculo: corPt(semUnknown(v.vehicleColor)) || null,
+      velocidade: null,
+      faixa: num(body.faixa ?? body.lane),
+      sentido: body.sentido || null,
+      bbox: caixa(v.vehicleBoundingBox, dim) || caixa(r.plateInfo.plateBoundingBox, dim),
+      dados: { itscam: { registerId: body.registerId, cameraId: body.cameraId, equipmentId: body.equipmentId, leitura: n + 1, de: placas.length } },
+      imagens: img ? [{ tipo: 'evento', buf: img }] : [],
+    };
+  });
+}
+
+itscamRouter.get('/:chave', async (req, res) => { // para o técnico testar a URL no navegador
+  const cam = await one('SELECT codigo, nome FROM cameras WHERE chave_envio=?', [req.params.chave]);
+  res.status(cam ? 200 : 404).json(cam ? { ok: true, camera: cam.codigo, nome: cam.nome, mensagem: 'Endereço correto. Configure a câmera para enviar POST para esta URL.' } : { ok: false, erro: 'Chave não encontrada' });
+});
+
+async function receber(req, res) {
+  const cam = await one('SELECT * FROM cameras WHERE chave_envio=?', [req.params.chave]);
+  const body = req.body || {};
+  const resumo = JSON.stringify(body, (k, v) => (k === 'imageList' && Array.isArray(v) ? v.map((s) => `<jpeg base64 ${String(s).length} chars>`) : v));
+  if (!cam) {
+    await q("INSERT INTO eventos_brutos (origem, codigo, payload, erro) VALUES ('itscam', 'ITSCAM', ?, 'Chave de envio desconhecida')", [resumo.slice(0, 60000)]);
+    return res.status(404).json({ ok: false, erro: 'Chave não encontrada' });
+  }
+  if (!cam.ativo) return res.json({ ok: true, ignorado: 'câmera desativada' });
+  // série/modelo da câmera: preenche no primeiro envio
+  if (body.equipmentId && !cam.serial) await q('UPDATE cameras SET serial=?, modelo=COALESCE(modelo, ?) WHERE id=?', [String(body.equipmentId).slice(0, 80), 'ITSCAM', cam.id]);
+  const leituras = fromItscam(body);
+  marcarRecebido(cam.id, leituras[0]?.imagens[0]?.buf || b64(body.imageList?.[0]));
+  if (!leituras.length) {
+    await q("INSERT INTO eventos_brutos (camera_id, origem, codigo, imagens, payload, erro) VALUES (?, 'itscam', 'ITSCAM', ?, ?, 'Captura sem placa')",
+      [cam.id, Array.isArray(body.imageList) ? body.imageList.length : 0, resumo.slice(0, 60000)]);
+    return res.json({ ok: true, placas: 0 });
+  }
+  for (const ev of leituras) await ingest({ camera: cam, origem: 'itscam', ev, imagens: ev.imagens, raw: resumo });
+  res.json({ ok: true, placas: leituras.map((l) => l.placa) });
+}
+itscamRouter.post('/:chave', (req, res) => receber(req, res).catch((e) => { console.error('[ITSCAM]', e.message); res.status(500).json({ ok: false, erro: e.message }); }));
+itscamRouter.put('/:chave', (req, res) => receber(req, res).catch((e) => { console.error('[ITSCAM]', e.message); res.status(500).json({ ok: false, erro: e.message }); }));

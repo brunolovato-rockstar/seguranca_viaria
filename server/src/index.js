@@ -11,7 +11,10 @@ import { eventosRouter } from './routes/eventos.js';
 import { miscRouter } from './routes/misc.js';
 import { dashboardRouter } from './routes/dashboard.js';
 import { sistemaRouter } from './routes/sistema.js';
+import { trechosRouter } from './routes/trechos.js';
+import { iniciarLimpeza } from './services/velocidadeMedia.js';
 import { itsapiRouter } from './dahua/itsapi.js';
+import { itscamRouter } from './pumatronix/itscam.js';
 import { attachWs } from './ws.js';
 import { startAll } from './services/cameraManager.js';
 import { loadCatalog } from './services/ingest.js';
@@ -23,6 +26,8 @@ app.set('trust proxy', true);
 
 // ITSAPI (push da câmera) — fica fora do /api e sem JWT, como define o protocolo
 app.use('/NotificationInfo', itsapiRouter);
+// ITSCAM Pumatronix (Cliente REST API) — a chave na URL identifica a câmera
+app.use('/itscam', itscamRouter);
 
 app.use(express.json({ limit: '2mb' }));
 app.get('/api/health', async (req, res) => {
@@ -33,6 +38,7 @@ app.use('/api/cameras', requireAuth, camerasRouter);
 app.use('/api/eventos', requireAuth, eventosRouter);
 app.use('/api/dashboard', requireAuth, dashboardRouter);
 app.use('/api/sistema', requireAuth, sistemaRouter);
+app.use('/api/trechos', requireAuth, trechosRouter);
 app.use('/api', requireAuth, miscRouter);
 app.use('/media', requireAuth, express.static(config.storageDir, { maxAge: '7d' }));
 
@@ -40,7 +46,7 @@ app.use('/media', requireAuth, express.static(config.storageDir, { maxAge: '7d' 
 const webDist = path.resolve(config.root, '../web/dist');
 if (fs.existsSync(webDist)) {
   app.use(express.static(webDist));
-  app.get(/^\/(?!api|media|ws|NotificationInfo).*/, (req, res) => res.sendFile(path.join(webDist, 'index.html')));
+  app.get(/^\/(?!api|media|ws|NotificationInfo|itscam).*/, (req, res) => res.sendFile(path.join(webDist, 'index.html')));
 }
 
 app.use((err, req, res, next) => {
@@ -62,6 +68,7 @@ server.listen(config.port, async () => {
     await pool.query('SELECT 1');
     await loadCatalog(true);
     await startAll();
+    iniciarLimpeza();
   } catch (e) {
     console.error('  Banco indisponível:', e.message, '\n  Rode "npm run db:init" e confira o .env');
   }

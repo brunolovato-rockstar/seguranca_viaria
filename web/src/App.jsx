@@ -14,6 +14,7 @@ import Usuarios from './pages/Usuarios.jsx';
 
 const Mapa = lazy(() => import('./pages/Mapa.jsx')); // Mapbox só carrega ao abrir o mapa
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const VelocidadeMedia = lazy(() => import('./pages/VelocidadeMedia.jsx'));
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -76,7 +77,7 @@ function Shell() {
   useEffect(() => {
     const load = () => Promise.all([api('/cameras'), api('/cameras/status')]).then(([list, st]) => {
       const ativos = list.filter((c) => c.ativo);
-      setCams({ total: ativos.length, online: ativos.filter((c) => ['online', 'aguardando push', 'captura pausada', 'eventos desligados'].includes(st[c.id]?.estado)).length });
+      setCams({ total: ativos.length, online: ativos.filter((c) => ['online', 'aguardando push', 'aguardando envio', 'sem envios recentes', 'captura pausada', 'eventos desligados'].includes(st[c.id]?.estado)).length });
     }).catch(() => {});
     load();
     const on = () => load();
@@ -123,6 +124,7 @@ function Shell() {
         <L to="/ao-vivo" icon="live">Vídeo Ao Vivo</L>
         <L to="/registros" icon="records">Registros</L>
         <L to="/mapa" icon="map">Mapa</L>
+        <L to="/velocidade-media" icon="avgspeed">Velocidade Média</L>
         <h6>Dispositivos</h6>
         <L to="/cameras" icon="camera">Câmeras</L>
         <L to="/analiticos" icon="ai">Analíticos de IA</L>
@@ -137,6 +139,7 @@ function Shell() {
           <Route path="/registros" element={<Registros />} />
           <Route path="/dashboard" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Dashboard /></Suspense>} />
           <Route path="/mapa" element={<Suspense fallback={<div className="empty">Carregando mapa…</div>}><Mapa /></Suspense>} />
+          <Route path="/velocidade-media" element={<Suspense fallback={<div className="empty">Carregando…</div>}><VelocidadeMedia /></Suspense>} />
           <Route path="/cameras" element={<Cameras />} />
           <Route path="/analiticos" element={<Analiticos />} />
           <Route path="/diagnostico" element={<Diagnostico />} />

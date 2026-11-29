@@ -44,13 +44,14 @@ const P = {
   childmoto: <><circle cx="5.5" cy="17" r="3" /><circle cx="18.5" cy="17" r="3" /><path d="M5.5 17l4-6h5l4 6M14.5 11l-1-3h3" /><circle cx="10" cy="4.5" r="1.8" /><circle cx="6.5" cy="6.5" r="1.3" /></>,
   truckbed: <><path d="M2 17V8h11v9M13 11h4l3 3v3h-7" /><circle cx="6" cy="18" r="2" /><circle cx="17" cy="18" r="2" /><circle cx="5" cy="4" r="1.5" /><circle cx="10" cy="4" r="1.5" /></>,
   flask: <><path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3" /><path d="M7 15h10" /></>,
+  avgspeed: <><circle cx="4" cy="18" r="2" /><circle cx="20" cy="18" r="2" /><path d="M6 18h12" strokeDasharray="2 2" /><path d="M6.5 12a5.5 5.5 0 0 1 11 0" /><path d="M12 12l3-3.5" /></>,
   plate: <><rect x="2" y="7" width="20" height="10" rx="2" /><path d="M6 12h3M11 12h2M15 12h3" /></>,
 };
 export const Icon = ({ n, ...p }) => <svg className="i" viewBox="0 0 24 24" {...p}>{P[n] || P.ai}</svg>;
 
 export const AN_ICON = { cinto: 'seatbelt', passageiro: 'passenger', celular: 'phone', capacete: 'helmet', sobrecarga: 'overload', fumar: 'smoke',
   velocidade: 'speed', devagar: 'slow', contramao: 'wrongway', faixa: 'lane', estacionamento: 'parking', naomotor: 'bike', congest: 'jam', anpr: 'plate',
-  crianca_banco: 'childseat', crianca_moto: 'childmoto', cacamba: 'truckbed' };
+  vel_media: 'avgspeed', crianca_banco: 'childseat', crianca_moto: 'childmoto', cacamba: 'truckbed' };
 export const GRUPOS = {
   cond: { n: 'Comportamento do condutor', c: 'var(--g-cond)', bg: 'var(--g-cond-bg)' },
   moto: { n: 'Motociclista', c: 'var(--g-moto)', bg: 'var(--g-moto-bg)' },

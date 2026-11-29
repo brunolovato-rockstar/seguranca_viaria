@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { q, one } from '../db.js';
 import { broadcast } from '../ws.js';
 import { avaliar } from './laboratorio.js';
+import { registrarPassagem } from './velocidadeMedia.js';
 
 let codeMap = new Map();
 let analiticos = new Map();
@@ -64,7 +65,10 @@ export async function ingest({ camera, origem, ev, imagens = [], raw = '' }) {
     !chave ? 'Código sem mapeamento em analitico_codigos' : semAnpr ? 'ANPR não gravado (SALVAR_ANPR=0)' : desativado ? 'Analítico desativado (não gravado)' : null,
   ]);
   broadcast('bruto', { camera_id: camera?.id || null, codigo: ev.codigo, chave, imagens: imagens.length, ts: Date.now() });
-  if (!chave || desativado) return null; // só vira registro o que estiver mapeado e ativo
+  if (!chave || desativado) { // só vira registro o que estiver mapeado e ativo
+    registrarPassagem({ camera, ev, imagens }); // mas a placa ainda conta para a velocidade média
+    return null;
+  }
 
   const statusPrf = an?.infracao ? 'aguardando' : 'na';
   const r = await q(
@@ -81,6 +85,7 @@ export async function ingest({ camera, origem, ev, imagens = [], raw = '' }) {
   await q('INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?,?,?,?)', [
     id, 'sistema', 'Detecção recebida', `${camera?.codigo || 'sem câmera'} · ${an?.nome || chave}${ev.placa ? ' · OCR ' + ev.placa : ' · placa não lida'}`,
   ]);
+  registrarPassagem({ camera, ev, imagens, eventoId: id });
   const full = await getEvento(id);
   broadcast('evento', { evento: full });
   return full;

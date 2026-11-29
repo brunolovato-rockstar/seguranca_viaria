@@ -34,7 +34,9 @@ export default function Analiticos() {
                     : a.hoje}</td>
                   <td>{user.perfil === 'admin' ? <span className={`toggle ${a.ativo ? 'on' : ''}`} onClick={() => gravar(a)} role="switch" aria-checked={!!a.ativo}><span className="sw" />{a.ativo ? 'Sim' : 'Não'}</span> : (a.ativo ? 'Sim' : 'Não')}</td>
                   <td>{a.cameras}</td>
-                  <td style={{ whiteSpace: 'normal' }}>{a.codigos.map((c) => <span key={c} className="code" style={{ marginRight: 4 }}>{c}</span>)}</td>
+                  <td style={{ whiteSpace: 'normal' }}>{a.execucao === 'servidor' && !a.codigos.length
+                    ? <span className="muted">Calculado no servidor{a.chave === 'vel_media' && <> · <Link to="/velocidade-media?aba=trechos">trechos</Link></>}</span>
+                    : a.codigos.map((c) => <span key={c} className="code" style={{ marginRight: 4 }}>{c}</span>)}</td>
                 </tr>
               );
             })}

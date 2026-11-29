@@ -1,6 +1,7 @@
 // Pop-up do registro: analítico em destaque, validação com assinatura, correção de placa,
 // histórico e navegação ← → entre os registros da lista de onde foi aberto.
 import { useEffect, useState, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, media } from '../api.js';
 import { useApp } from '../App.jsx';
 import ImageZoom, { ZoomBox } from './ImageZoom.jsx';
@@ -9,8 +10,13 @@ import { AN_ICON, Icon, Plate, PrfBadge, fmtD, fmtDT, fmtT, groupOf } from '../u
 const PLACA_RX = /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/;
 const MOTIVOS = ['Leitura OCR incorreta', 'Placa não lida pela câmera', 'Caractere ilegível', 'Outro'];
 
+const fmtVel = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 }));
+const fmtTempo = (s) => { const m = Math.floor(s / 60), r = Math.round(s % 60); return m ? `${m} min ${String(r).padStart(2, '0')} s` : `${r} s`; };
+const lerDados = (ev) => { try { return typeof ev?.dados === 'string' ? JSON.parse(ev.dados) : (ev?.dados || {}); } catch { return {}; } };
+
 export default function EventModal({ id, ids = [], onClose, onChange }) {
   const { user, toast } = useApp();
+  const nav = useNavigate();
   const [cur, setCur] = useState(id);
   const [ev, setEv] = useState(null);
   const [just, setJust] = useState(false);
@@ -55,7 +61,13 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
   const bboxStyle = bbox && bbox[2] > bbox[0] ? { left: `${bbox[0] / 81.92}%`, top: `${bbox[1] / 81.92}%`, width: `${(bbox[2] - bbox[0]) / 81.92}%`, height: `${(bbox[3] - bbox[1]) / 81.92}%` } : null;
   const lblEvento = imgEvento?.tipo === 'outro' ? 'Snapshot na hora do evento' : 'Imagem do evento';
   const lblOutra = imgOutra?.tipo === 'placa' ? 'Recorte da placa' : 'Imagem complementar';
-  const fotos = [
+  const dados = lerDados(ev);
+  const vm = ev?.chave === 'vel_media' ? dados.vel_media : null; // infração de velocidade média: entrada + saída
+  const provaDe = dados.prova_de || null;                         // passagem usada como prova de uma infração
+  const fotos = vm ? [
+    vm.entrada.imagens[0] && { src: media(vm.entrada.imagens[0]), label: `Entrada (A) · ${vm.entrada.camera_codigo} · ${fmtT(vm.entrada.em)}` },
+    vm.saida.imagens[0] && { src: media(vm.saida.imagens[0]), label: `Saída (B) · ${vm.saida.camera_codigo} · ${fmtT(vm.saida.em)}` },
+  ].filter(Boolean) : [
     imgEvento && { src: media(imgEvento.url), label: lblEvento, bbox: bboxStyle && { ...bboxStyle, borderColor: g.c } },
     imgOutra && { src: media(imgOutra.url), label: lblOutra },
   ].filter(Boolean);
@@ -87,7 +99,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
             <>
               <div className="dt-head" style={{ '--gc': g.c, '--gbg': g.bg }}>
                 <div className="dt-ic"><Icon n={AN_ICON[ev.chave]} /></div>
-                <div className="dt-tt"><small>{g.n}</small><h2>{ev.analitico_nome || ev.codigo_origem}</h2><p>Código da câmera: <span className="mono">{ev.codigo_origem}</span> · origem {ev.origem === 'itsapi' ? 'ITSAPI (push)' : 'HTTP API'}{importado && <> · <span className="tag-imp">importado do teste (#{importado.id})</span></>}</p></div>
+                <div className="dt-tt"><small>{g.n}</small><h2>{ev.analitico_nome || ev.codigo_origem}</h2><p>{vm ? <>Calculado no servidor · trecho {vm.trecho_nome}</> : <>{ev.origem === 'itscam' ? 'Leitura de placa' : <>Código da câmera: <span className="mono">{ev.codigo_origem}</span></>} · origem {ev.origem === 'itscam' ? 'ITSCAM (Cliente REST)' : ev.origem === 'itsapi' ? 'push da câmera' : 'API HTTP'}</>}{importado && <> · <span className="tag-imp">importado do teste (#{importado.id})</span></>}</p></div>
                 <div className="dt-r"><div><b>#{ev.id}</b>{fmtDT(ev.ocorrido_em)}{pos >= 0 && <div>{pos + 1} de {ids.length}</div>}</div><button className="btn icon" onClick={onClose} aria-label="Fechar">✕</button></div>
               </div>
               {ev.status_validacao === 'validado' ? (
@@ -102,12 +114,38 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
                 </div>
               )}
               <div className="dt-chips">
-                <span>Câmera <b>{ev.camera_codigo || '—'} · {ev.camera_nome || ''}</b></span>
+                {vm ? <span>Câmeras <b>{vm.entrada.camera_codigo} → {vm.saida.camera_codigo}</b></span> : <span>Câmera <b>{ev.camera_codigo || '—'} · {ev.camera_nome || ''}</b></span>}
                 {ev.camera_km && <span>Local <b>{ev.camera_rodovia} km {String(ev.camera_km).replace('.', ',')}</b></span>}
                 <span>Faixa <b>{ev.faixa ?? '—'}</b></span>
                 {ev.sentido && <span>Sentido <b>{ev.sentido}</b></span>}
                 <span>Envio PRF <PrfBadge s={ev.status_prf} /></span>
               </div>
+              {provaDe && (
+                <div className="vm-prova"><Icon n="avgspeed" /><span>Esta passagem foi usada como prova da infração de <b>velocidade média #{provaDe}</b>.</span>
+                  <button className="btn sm" onClick={() => setCur(provaDe)}>Abrir infração<Icon n="chevR" /></button></div>
+              )}
+              {vm ? (
+                <>
+                  <div className="vm-res">
+                    <div className="vm-res-v"><small>Velocidade média</small><b>{fmtVel(vm.velocidade)}<i>km/h</i></b><span>limite {vm.limite_kmh} km/h · <em>+{fmtVel(vm.excesso_pct)}%</em></span></div>
+                    <div><small>Trecho</small><b>{vm.trecho_nome}</b><span>{vm.rodovia || ''}</span></div>
+                    <div><small>Distância</small><b>{(vm.distancia_m / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 })} km</b><span>entre A e B</span></div>
+                    <div><small>Percurso</small><b>{fmtTempo(vm.tempo_s)}</b><span>{fmtT(vm.entrada.em)} → {fmtT(vm.saida.em)}</span></div>
+                    <button className="btn" onClick={() => { onClose(); nav(`/mapa?trecho=${vm.trecho_id}&evento=${ev.id}`); }}><Icon n="map" />Ver no mapa</button>
+                  </div>
+                  {vm.aproximado && <div className="vm-aprox-band"><b>Pareamento aproximado:</b> a placa foi lida como <span className="mono">{vm.entrada.placa}</span> na entrada e <span className="mono">{vm.saida.placa}</span> na saída (1 caractere diferente). Confira as duas fotos antes de validar.</div>}
+                  <div className="vm-pts">
+                    {[['A', 'Entrada', vm.entrada, 0], ['B', 'Saída', vm.saida, 1]].map(([k, nome, p, i]) => (
+                      <div key={k} className="vm-pt-col">
+                        <div className="vm-pt-h"><span className="vm-pt">{k}</span><b>{nome}</b><span className="muted">{p.camera_codigo} · {fmtD(p.em)} {fmtT(p.em)}{p.faixa != null && ` · faixa ${p.faixa}`}</span>
+                          <button className="btn sm" onClick={() => setCur(p.evento_id)} title="Abrir o registro LPR desta passagem">Registro #{p.evento_id}<Icon n="chevR" /></button></div>
+                        {p.imagens[0] ? <ZoomBox src={media(p.imagens[0])} alt={nome} onFull={() => setZoom(i)} /> : <span className="noimg">Sem imagem</span>}
+                        <div className="vm-pt-pl"><Plate p={p.placa} />{p.confianca != null && <span className="muted">{p.confianca}%</span>}</div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
               <div className={`dt-imgs ${imgOutra ? '' : 'one'}`}>
                 <div className="cap"><i>{lblEvento}</i>
                   {imgEvento ? (
@@ -120,6 +158,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
                   </div>
                 )}
               </div>
+              )}
               <div className="kv">
                 <div>
                   {edit ? (
@@ -143,7 +182,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
                 <div><small>Veículo</small><b>{ev.tipo_veiculo || '—'}</b></div>
                 <div><small>Marca</small><b>{ev.marca || '—'}</b></div>
                 <div><small>Cor</small><b>{ev.cor_veiculo || '—'}</b></div>
-                <div><small>Velocidade</small><b>{ev.velocidade != null ? `${ev.velocidade} km/h` : '—'}</b></div>
+                <div><small>{vm ? 'Velocidade média' : 'Velocidade'}</small><b>{vm ? `${fmtVel(vm.velocidade)} km/h` : ev.velocidade != null ? `${ev.velocidade} km/h` : '—'}</b></div>
               </div>
               <div className="dt-log">
                 <button className="dt-log-h" onClick={() => setShowLog(!showLog)}><Icon n="history" />Histórico de alterações<span className="cnt">{ev.log?.length || 0}</span><Icon n="down" style={{ marginLeft: 'auto', transform: showLog ? 'rotate(180deg)' : 'none' }} /></button>

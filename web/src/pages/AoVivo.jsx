@@ -24,8 +24,11 @@ export function LiveVideo({ cam }) {
   );
 }
 
-export function LiveImage({ cam, modo, fps }) {
+export function LiveImage({ cam, modo: modoPedido, fps: fpsPedido }) {
   const camId = cam?.id; // reinicia só se trocar de câmera (o objeto muda a cada atualização da tela)
+  const envia = cam?.acesso === 'itscam_rest'; // ITSCAM: sem vídeo sob demanda, mostra a última captura recebida
+  const modo = envia ? 'snapshot' : modoPedido;
+  const fps = envia ? 1 : fpsPedido;
   const [src, setSrc] = useState('');
   const [erro, setErro] = useState('');
   const [stats, setStats] = useState({ ms: 0, fps: 0 });
@@ -71,10 +74,11 @@ export function LiveImage({ cam, modo, fps }) {
       {src && <img src={src} alt="Ao vivo" onError={() => modo === 'mjpeg' && setErro('A câmera não entregou MJPEG. Configure o substream em MJPEG ou use o modo Snapshot.')} />}
       {(erro || !src) && (
         <div className="msg" style={{ position: src ? 'absolute' : 'static', background: src ? 'rgba(0,0,0,.7)' : 'none', borderRadius: 6 }}>
-          {erro ? <><b>Sem imagem da câmera</b>{erro}<br /><small>{/senha|bloque|suspens/i.test(erro) ? 'O sistema não faz login na câmera enquanto isso (para não piorar o bloqueio).' : 'Tentando de novo a cada 3 s.'}</small></> : 'Conectando…'}
+          {erro && envia ? <><b>Aguardando a primeira captura</b>A ITSCAM envia uma foto a cada placa lida. Ela aparece aqui assim que chegar.</>
+            : erro ? <><b>Sem imagem da câmera</b>{erro}<br /><small>{/senha|bloque|suspens/i.test(erro) ? 'O sistema não faz login na câmera enquanto isso (para não piorar o bloqueio).' : 'Tentando de novo a cada 3 s.'}</small></> : 'Conectando…'}
         </div>
       )}
-      <div className="ov bl"><span className="chip">{modo === 'mjpeg' ? 'MJPEG' : `Snapshot · ${stats.fps} fps · ${stats.ms} ms`}</span></div>
+      <div className="ov bl"><span className="chip">{envia ? 'Última captura recebida' : modo === 'mjpeg' ? 'MJPEG' : `Snapshot · ${stats.fps} fps · ${stats.ms} ms`}</span></div>
     </>
   );
 }

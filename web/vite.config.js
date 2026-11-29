@@ -9,6 +9,7 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:3001',
       '/media': 'http://localhost:3001',
+      '/itscam': 'http://localhost:3001', // ITSCAM (Cliente REST) enviando pelo endereço do Vite
       '/ws': { target: 'ws://localhost:3001', ws: true },
     },
   },

@@ -32,6 +32,15 @@ const addCol = async (tabela, coluna, def) => {
   if (!c.n) { await conn.query(`ALTER TABLE \`${tabela}\` ADD COLUMN \`${coluna}\` ${def}`); console.log(`→ Coluna ${tabela}.${coluna} criada`); }
 };
 await addCol('analiticos', 'laboratorio', 'TINYINT(1) NOT NULL DEFAULT 0');
+// valor novo num ENUM existente
+const addEnum = async (tabela, coluna, valor, def) => {
+  const [[c]] = await conn.query('SELECT COLUMN_TYPE t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND COLUMN_NAME=?', [name, tabela, coluna]);
+  if (c && !c.t.includes(`'${valor}'`)) { await conn.query(`ALTER TABLE \`${tabela}\` MODIFY \`${coluna}\` ${def}`); console.log(`→ ${tabela}.${coluna} aceita '${valor}'`); }
+};
+await addEnum('cameras', 'acesso', 'itscam_rest', "ENUM('http_api','sdk','itsapi_push','itscam_rest') NOT NULL DEFAULT 'http_api'");
+await addCol('cameras', 'chave_envio', 'VARCHAR(40) NULL UNIQUE');
+await addEnum('eventos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','itscam') NOT NULL");
+await addEnum('eventos_brutos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','itscam') NOT NULL");
 await addCol('analiticos', 'execucao', "ENUM('camera','servidor') NOT NULL DEFAULT 'camera'");
 await addCol('analiticos', 'gatilho', 'VARCHAR(300) NULL');
 

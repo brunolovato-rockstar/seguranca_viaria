@@ -2,6 +2,9 @@
 // Responde os mesmos CGIs (com Digest) e gera eventos de trânsito com imagem.
 // Uso: npm run mock                       -> câmera em http://127.0.0.1:8099 (admin / mock123)
 //      npm run mock -- --push http://localhost:3001   -> também envia pushes ITSAPI para o servidor
+// Velocidade média (2ª câmera, ponto B de um trecho):
+//      MOCK_PORT=8098 MOCK_ENTRADA=http://127.0.0.1:8099 MOCK_DIST_M=2000 npm run mock
+//      -> repete as placas lidas na câmera A depois do tempo de percurso (60–140 km/h), às vezes com erro de OCR
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -40,9 +43,11 @@ function checkAuth(req, res) {
   return false;
 }
 
-function eventText(code, idx) {
+const emitidas = []; // placas que esta câmera "viu" (lidas pela câmera B no modo trecho)
+function eventText(code, idx, placaFixa) {
   const now = Math.floor(Date.now() / 1000);
-  const p = code === 'VideoMotion' ? '' : plate();
+  const p = code === 'VideoMotion' ? '' : (placaFixa || plate());
+  if (p) { emitidas.push({ placa: p, ts: Date.now() }); if (emitidas.length > 500) emitidas.shift(); }
   // como nas câmeras de trânsito reais: às vezes a infração vem DENTRO do TrafficJunction
   const embedded = code !== 'TrafficJunction' && code !== 'VideoMotion' && Math.random() < 0.5;
   return [
@@ -67,7 +72,13 @@ function eventText(code, idx) {
 }
 
 let evIdx = 0;
+const fila = []; // placas que vão "passar" nesta câmera (modo trecho)
 const server = http.createServer((req, res) => {
+  if (req.url.startsWith('/mock/passagens')) { // só para a outra câmera simulada (sem senha)
+    const desde = Number(new URL(req.url, 'http://x').searchParams.get('desde') || 0);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(emitidas.filter((e) => e.ts > desde)));
+  }
   if (!checkAuth(req, res)) return;
   const url = new URL(req.url, 'http://x');
   const action = url.searchParams.get('action');
@@ -116,7 +127,17 @@ const server = http.createServer((req, res) => {
       }, 3000 + Math.random() * 5000);
     };
     loop();
-    req.on('close', () => { clearInterval(hb); clearTimeout(t); });
+    // modo trecho: os carros vindos da câmera A chegam aqui na hora certa
+    const tf = setInterval(() => {
+      while (fila.length) {
+        const txt = eventText('TrafficJunction', evIdx++, fila.shift());
+        const img = rnd(frames);
+        res.write(`--myboundary\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(txt)}\r\n\r\n${txt}\r\n`);
+        res.write(`--myboundary\r\nContent-Type: image/jpeg\r\nContent-Length: ${img.length}\r\n\r\n`);
+        res.write(img); res.write('\r\n');
+      }
+    }, 500);
+    req.on('close', () => { clearInterval(hb); clearTimeout(t); clearInterval(tf); });
     return;
   }
   if (url.pathname === '/cgi-bin/eventManager.cgi' && action === 'attach') {
@@ -137,6 +158,30 @@ server.on('error', (e) => console.log(`Porta ${PORT} ocupada (${e.code}) — seg
 server.listen(PORT, () => {
   console.log(`Câmera simulada em http://127.0.0.1:${PORT}  (usuário ${USER} / senha ${PASS})`);
 });
+
+// ---- opcional: câmera B de um trecho de velocidade média ----
+if (process.env.MOCK_ENTRADA) {
+  const dist = Number(process.env.MOCK_DIST_M || 2000);
+  const TROCA = { O: '0', '0': 'O', I: '1', '1': 'I', B: '8', '8': 'B', S: '5', '5': 'S' };
+  let desde = Date.now();
+  setInterval(async () => {
+    try {
+      const novas = await (await fetch(`${process.env.MOCK_ENTRADA}/mock/passagens?desde=${desde}`)).json();
+      for (const n of novas) {
+        desde = Math.max(desde, n.ts);
+        if (Math.random() < 0.12) continue; // saiu da via antes de B (ou B não leu)
+        let placa = n.placa;
+        if (Math.random() < 0.06) { // erro de OCR em 1 caractere
+          const i = [...placa].findIndex((c) => TROCA[c]);
+          if (i >= 0) placa = placa.slice(0, i) + TROCA[placa[i]] + placa.slice(i + 1);
+        }
+        const kmh = 60 + Math.random() * 80;
+        setTimeout(() => fila.push(placa), (dist / (kmh / 3.6)) * 1000);
+      }
+    } catch { /* câmera A fora do ar */ }
+  }, 2000);
+  console.log(`Modo trecho: repetindo as placas de ${process.env.MOCK_ENTRADA} a ${dist} m de distância`);
+}
 
 // ---- opcional: push ITSAPI para o servidor ----
 const pushIdx = process.argv.indexOf('--push');

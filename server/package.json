@@ -13,7 +13,8 @@
     "diag": "node scripts/diag-export.js",
     "camera:check": "node scripts/camera-check.js",
     "historico:exportar": "node scripts/historico-exportar.js",
-    "historico:importar": "node scripts/historico-importar.js"
+    "historico:importar": "node scripts/historico-importar.js",
+    "mock:itscam": "node scripts/mock-itscam.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

@@ -42,6 +42,20 @@ function setStatus(id, patch) {
   broadcast('camera_status', { camera_id: id, status: s });
 }
 
+/** Câmera que envia sozinha (ITSCAM / Cliente REST): cada envio recebido mantém o status "online". */
+const enviaSozinha = new Set();
+export function marcarRecebido(id, foto = null) {
+  if (foto) snaps.set(id, { buf: foto, ts: Date.now() }); // o "Ao Vivo" dessas câmeras é a última captura recebida
+  const s = status.get(id) || {};
+  setStatus(id, { estado: 'online', ultimoEvento: Date.now(), eventos: (s.eventos || 0) + 1, erro: null });
+}
+setInterval(() => { // sem envio há 15 min: avisa (a câmera pode estar sem rede ou com o Cliente REST desligado)
+  for (const id of enviaSozinha) {
+    const s = status.get(id);
+    if (s?.estado === 'online' && s.ultimoEvento && Date.now() - s.ultimoEvento > 15 * 60000) setStatus(id, { estado: 'sem envios recentes' });
+  }
+}, 60000).unref();
+
 export function getStatus() {
   return Object.fromEntries([...status.entries()]);
 }
@@ -94,6 +108,8 @@ export async function startCamera(id) {
       .then(() => console.log(`[${cam.codigo}] vídeo registrado no go2rtc`))
       .catch((e) => console.warn(`[${cam.codigo}] go2rtc indisponível (${e.message}) — vídeo RTSP desligado, snapshot continua`));
   }
+  if (cam.acesso === 'itscam_rest') { enviaSozinha.add(id); setStatus(id, { estado: 'aguardando envio', erro: null }); return; }
+  enviaSozinha.delete(id);
   if (cam.acesso === 'itsapi_push') { setStatus(id, { estado: 'aguardando push', erro: null }); return; }
   if (cam.acesso === 'sdk') { setStatus(id, { estado: 'sdk (fase futura)', erro: null }); return; }
   if (cam.modo_eventos === 'desligado') { setStatus(id, { estado: 'eventos desligados', erro: null }); return; }
@@ -134,6 +150,12 @@ export async function getSnapshot(id, fresh = false) {
   if (s.pending) return s.pending;
   const cam = await loadCamera(id);
   if (!cam) throw new Error('Câmera não encontrada');
+  if (cam.acesso === 'itscam_rest') { // não tem snapshot sob demanda: devolve a última captura enviada
+    if (s.buf) return s.buf;
+    const ult = await one(`SELECT i.caminho FROM evento_imagens i JOIN eventos e ON e.id=i.evento_id WHERE e.camera_id=? ORDER BY e.id DESC LIMIT 1`, [id]);
+    if (ult) { const buf = await fs.promises.readFile(path.join(config.storageDir, ult.caminho)); snaps.set(id, { buf, ts: Date.now() }); return buf; }
+    throw Object.assign(new Error('Esta câmera ainda não enviou nenhuma captura.'), { code: 'sem_captura' });
+  }
   s.pending = camSnapshot(cam)
     .then((buf) => { s.buf = buf; s.ts = Date.now(); return buf; })
     .catch((e) => {

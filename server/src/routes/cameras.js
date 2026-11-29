@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import { q, one } from '../db.js';
 import { encrypt } from '../crypto.js';
@@ -10,7 +11,7 @@ import { videoStatus } from '../services/go2rtc.js';
 export const camerasRouter = express.Router();
 
 const PUBLIC = `id, codigo, nome, finalidade, url_base, usuario, acesso, modo_eventos, canal, faixas, rtsp_url, device_id, modelo, serial,
-  firmware, rodovia, km, pista, latitude, longitude, ativo, criado_em, atualizado_em, (senha_enc IS NOT NULL) AS tem_senha`;
+  firmware, rodovia, km, pista, latitude, longitude, ativo, criado_em, atualizado_em, (senha_enc IS NOT NULL) AS tem_senha, chave_envio`;
 
 async function withAnalytics(rows) {
   if (!rows.length) return rows;
@@ -21,6 +22,7 @@ async function withAnalytics(rows) {
 
 const camErr = (res, e) => {
   if (e instanceof CameraError) return res.status(502).json({ erro: e.message, tipo: e.code, tentar_em_ms: e.retryAfter || null });
+  if (e.code === 'sem_captura') return res.status(404).json({ erro: e.message, tipo: e.code });
   console.error(`[câmera] ${e.code || ''} ${e.message}`);
   return res.status(500).json({ erro: e.message });
 };
@@ -53,9 +55,17 @@ async function saveAnalytics(id, list) {
   for (const k of list) await q('INSERT IGNORE INTO camera_analiticos (camera_id, chave) VALUES (?,?)', [id, k]);
 }
 
+const novaChave = () => crypto.randomBytes(12).toString('hex');
+
 camerasRouter.post('/', requireAdmin, async (req, res) => {
   const o = pickBody(req.body);
-  if (!o.nome || !o.url_base) return res.status(400).json({ erro: 'Informe nome e URL da câmera.' });
+  if (o.acesso === 'itscam_rest') { // a câmera envia sozinha: não precisa de URL nem senha
+    o.url_base = o.url_base || '';
+    o.chave_envio = novaChave();
+    o.finalidade = o.finalidade && o.finalidade !== 'custom' ? o.finalidade : 'ocr';
+    if (!req.body.analiticos?.length) req.body.analiticos = ['anpr'];
+  }
+  if (!o.nome || (o.url_base == null && o.acesso !== 'itscam_rest')) return res.status(400).json({ erro: 'Informe nome e URL da câmera.' });
   if (!o.codigo) {
     const n = (await one('SELECT COUNT(*) n FROM cameras')).n + 1;
     o.codigo = 'CAM-' + String(n).padStart(2, '0');
@@ -65,19 +75,23 @@ camerasRouter.post('/', requireAdmin, async (req, res) => {
   const r = await q(`INSERT INTO cameras (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`, Object.values(o));
   await saveAnalytics(r.insertId, req.body.analiticos);
   startCamera(r.insertId);
-  res.status(201).json({ id: r.insertId });
+  res.status(201).json({ id: r.insertId, codigo: o.codigo, chave_envio: o.chave_envio || null });
 });
 
 camerasRouter.put('/:id', requireAdmin, async (req, res) => {
   const o = pickBody(req.body);
   const antes = await loadCamera(req.params.id);
+  if (o.acesso === 'itscam_rest') {
+    if (o.url_base == null) o.url_base = '';
+    if (!antes?.chave_envio || req.body.nova_chave) o.chave_envio = novaChave();
+  }
   if (antes && (req.body.senha || req.body.usuario)) clearGuard(antes);
   if (req.body.senha) o.senha_enc = encrypt(req.body.senha);
   const cols = Object.keys(o);
   if (cols.length) await q(`UPDATE cameras SET ${cols.map((c) => c + '=?').join(',')} WHERE id=?`, [...Object.values(o), req.params.id]);
   await saveAnalytics(req.params.id, req.body.analiticos);
   startCamera(Number(req.params.id));
-  res.json({ ok: true });
+  res.json({ ok: true, chave_envio: o.chave_envio || antes?.chave_envio || null });
 });
 
 camerasRouter.delete('/:id', requireAdmin, async (req, res) => {

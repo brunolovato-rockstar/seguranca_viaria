@@ -11,7 +11,7 @@ const FINS = [
   { k: 'custom', n: 'Personalizada', ans: null },
 ];
 const finName = (k) => FINS.find((f) => f.k === k)?.n || 'Personalizada';
-const ESTADO = { online: 'st-ok', conectando: 'st-warn', erro: 'st-bad' };
+const ESTADO = { online: 'st-ok', conectando: 'st-warn', erro: 'st-bad', 'aguardando envio': 'st-warn', 'sem envios recentes': 'st-warn' };
 const NOVA = { nome: '', url_base: 'http://localhost:63519', usuario: 'admin', senha: '', acesso: 'http_api', modo_eventos: 'attachFileProc', canal: 1, faixas: 2, finalidade: 'custom', analiticos: [], rodovia: 'BR-376', km: '', pista: '', latitude: '', longitude: '', ativo: 1 };
 
 export default function Cameras() {
@@ -44,8 +44,10 @@ export default function Cameras() {
                 <tr key={c.id}>
                   <td className="mono">{c.codigo}</td>
                   <td>{c.nome}<br /><small className="muted">{finName(c.finalidade)}</small></td>
-                  <td className="mono" style={{ fontSize: 12.5 }}>{c.url_base}<br /><small className="muted">{c.usuario}{c.tem_senha ? ' · senha salva' : ' · sem senha'}</small></td>
-                  <td><span className="badge st-mute">{c.acesso === 'http_api' ? `API HTTP · ${c.modo_eventos}` : c.acesso === 'itsapi_push' ? 'ITSAPI (push)' : 'SDK nativo'}</span></td>
+                  <td className="mono" style={{ fontSize: 12.5 }}>{c.acesso === 'itscam_rest'
+                    ? <>recebe em /itscam/{(c.chave_envio || '').slice(0, 6)}…<br /><small className="muted">a câmera envia</small></>
+                    : <>{c.url_base}<br /><small className="muted">{c.usuario}{c.tem_senha ? ' · senha salva' : ' · sem senha'}</small></>}</td>
+                  <td><span className="badge st-mute">{c.acesso === 'itscam_rest' ? 'ITSCAM · Cliente REST' : c.acesso === 'http_api' ? (c.modo_eventos === 'desligado' ? 'Servidor conecta · só ao vivo' : 'Servidor conecta') : c.acesso === 'itsapi_push' ? 'Câmera envia (push)' : 'SDK'}</span></td>
                   <td>{c.modelo || '—'}<br /><small className="muted mono">{c.serial || ''}</small></td>
                   <td style={{ whiteSpace: 'normal' }}><div className="chips">{c.analiticos.length ? c.analiticos.map((k) => { const a = ans.find((x) => x.chave === k); const g = groupOf(a?.grupo); return <span key={k} className="anb" style={{ color: g.c, background: g.bg }}><Icon n={AN_ICON[k]} />{a?.nome || k}</span>; }) : <small className="muted">Todos os recebidos</small>}</div></td>
                   <td><span className={`badge ${ESTADO[s.estado] || 'st-mute'}`}>{s.estado || '—'}</span><br /><small className="muted">{s.ultimoEvento ? `último ${ago(s.ultimoEvento)}` : s.erro || ''}</small></td>
@@ -82,12 +84,19 @@ function CameraForm({ init, ans, onClose, onSaved }) {
       setTeste({ estado: 'ok', info: r.info });
     } catch (e) { setTeste({ estado: 'erro', erro: e.message }); }
   };
+  const itscam = c.acesso === 'itscam_rest';
   const salvar = async () => {
-    if (!c.nome || !c.url_base) { toast('Informe nome e URL.', 'bad'); return; }
+    if (!c.nome || (!itscam && !c.url_base)) { toast(itscam ? 'Informe o nome.' : 'Informe nome e URL.', 'bad'); return; }
     setBusy(true);
     try {
-      await api(c.id ? `/cameras/${c.id}` : '/cameras', { method: c.id ? 'PUT' : 'POST', body: c });
-      toast(c.id ? 'Câmera atualizada. Reconectando eventos…' : 'Câmera cadastrada. Conectando…');
+      const body = itscam ? { ...c, finalidade: 'ocr', analiticos: c.analiticos.length ? c.analiticos : ['anpr'] } : c;
+      const r = await api(c.id ? `/cameras/${c.id}` : '/cameras', { method: c.id ? 'PUT' : 'POST', body });
+      if (itscam && (!c.id || c.nova_chave)) { // mostra a URL para configurar na câmera antes de fechar
+        setC({ ...c, id: c.id || r.id, codigo: c.codigo || r.codigo, chave_envio: r.chave_envio, nova_chave: false });
+        toast(c.id ? 'Nova chave gerada. Atualize a URL na câmera.' : 'Câmera cadastrada. Agora configure a ITSCAM com a URL abaixo.');
+        return;
+      }
+      toast(c.id ? 'Câmera atualizada.' + (itscam ? '' : ' Reconectando eventos…') : 'Câmera cadastrada. Conectando…');
       onSaved();
     } catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
   };
@@ -102,16 +111,25 @@ function CameraForm({ init, ans, onClose, onSaved }) {
       <div className="mwrap sm"><div className="modal">
         <div className="panel-h">{c.id ? `Editar câmera · ${c.codigo}` : 'Adicionar câmera'}<span className="r"><button className="btn icon" onClick={onClose}>✕</button></span></div>
         <div className="form">
+          <div className="f full"><label>Tipo de câmera</label>
+            <div className="tipo-cam">
+              <button type="button" className={!itscam ? 'on' : ''} disabled={!!c.id && itscam} onClick={() => setC({ ...c, acesso: c.acesso === 'itscam_rest' ? 'http_api' : c.acesso })}>
+                <Icon n="camera" /><span><b>Câmera de infrações</b><small>Analíticos na própria câmera · o servidor conecta nela</small></span></button>
+              <button type="button" className={itscam ? 'on' : ''} disabled={!!c.id && !itscam} onClick={() => setC({ ...c, acesso: 'itscam_rest', finalidade: 'ocr', analiticos: ['anpr'] })}>
+                <Icon n="plate" /><span><b>Pumatronix ITSCAM · LPR</b><small>Leitura de placas · a câmera envia (Cliente REST API)</small></span></button>
+            </div>
+          </div>
           <div className="f full"><label>Nome / local</label><input value={c.nome} onChange={set('nome')} placeholder="km 611 · Pista Norte" /></div>
+          {itscam ? <ItscamConfig c={c} setC={setC} /> : (<>
           <div className="f full"><label>URL da câmera</label><input className="mono" value={c.url_base} onChange={set('url_base')} placeholder="http://localhost:63519" /><span className="hint">Para o túnel: http://localhost:63519 (porta 80 da câmera). Na rede: http://IP-da-câmera</span></div>
           <div className="f"><label>Usuário</label><input value={c.usuario} onChange={set('usuario')} autoComplete="off" name="cam-usuario" /></div>
           <div className="f"><label>Senha</label><input type="password" value={c.senha} onChange={set('senha')} placeholder={c.id ? '(mantém a atual)' : ''} autoComplete="new-password" name="cam-senha" data-lpignore="true" /></div>
-          <div className="f"><label>Acesso aos eventos</label><select value={c.acesso} onChange={set('acesso')}><option value="http_api">API HTTP (o servidor busca)</option><option value="itsapi_push">ITSAPI (a câmera envia)</option><option value="sdk">SDK nativo (fase futura)</option></select></div>
-          <div className="f"><label>Modo do fluxo (API HTTP)</label><select value={c.modo_eventos} onChange={set('modo_eventos')} disabled={c.acesso !== 'http_api'}><option value="attachFileProc">snapManager · eventos com imagem</option><option value="eventManager">eventManager · texto + snapshot</option><option value="desligado">Desligado (só ao vivo)</option></select></div>
+          <div className="f"><label>Acesso aos eventos</label><select value={c.acesso} onChange={set('acesso')}><option value="http_api">O servidor conecta na câmera (API HTTP)</option><option value="itsapi_push">A câmera envia os eventos (push)</option><option value="sdk">SDK (fase futura)</option></select></div>
+          <div className="f"><label>Modo do fluxo (API HTTP)</label><select value={c.modo_eventos} onChange={set('modo_eventos')} disabled={c.acesso !== 'http_api'}><option value="attachFileProc">Eventos com imagem (recomendado)</option><option value="eventManager">Eventos em texto + snapshot</option><option value="desligado">Desligado (só ao vivo)</option></select></div>
           <div className="f"><label>Canal</label><input type="number" min="1" value={c.canal} onChange={set('canal')} /></div>
           <div className="f"><label>Nº de faixas</label><input type="number" min="1" value={c.faixas} onChange={set('faixas')} /></div>
           <div className="f full"><label>URL RTSP (vídeo ao vivo)</label><input className="mono" value={c.rtsp_url || ''} onChange={set('rtsp_url')} placeholder="rtsp://localhost:63554/cam/realmonitor?channel=1&subtype=0" /><span className="hint">Sem usuário/senha (o servidor usa os desta câmera). Pelo túnel, aponte para a porta local que leva à 554 da câmera.</span></div>
-          {c.acesso === 'itsapi_push' && <div className="f full"><label>DeviceID (ITSAPI)</label><input className="mono" value={c.device_id || ''} onChange={set('device_id')} placeholder="preenchido sozinho no primeiro push" /></div>}
+          {c.acesso === 'itsapi_push' && <div className="f full"><label>ID do equipamento (push)</label><input className="mono" value={c.device_id || ''} onChange={set('device_id')} placeholder="preenchido sozinho no primeiro push" /></div>}
           <div className="testbox" style={{ background: teste?.estado === 'ok' ? 'var(--ok-bg)' : teste?.estado === 'erro' ? 'var(--bad-bg)' : 'var(--panel2)' }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
               <button className="btn" onClick={testar} disabled={teste?.estado === 'testando'}><Icon n="plug" />{teste?.estado === 'testando' ? 'Testando…' : 'Testar conexão'}</button>
@@ -121,12 +139,15 @@ function CameraForm({ init, ans, onClose, onSaved }) {
             </div>
             {teste?.estado === 'ok' && <div className="muted mono" style={{ fontSize: 12, marginTop: 6 }}>Firmware {teste.info.firmware || '—'} · hora da câmera {teste.info.hora_camera || '—'}</div>}
           </div>
+          </>)}
+          {!itscam && <>
           <div className="sect">Finalidade e analíticos</div>
           <div className="f full"><label>Finalidade (enquadramento)</label><select value={c.finalidade} onChange={(e) => setFin(e.target.value)}>{FINS.map((f) => <option key={f.k} value={f.k}>{f.n}</option>)}</select></div>
-          <div className="f full"><div className="angrid">{ans.map((a) => (
+          <div className="f full"><div className="angrid">{ans.filter((a) => a.execucao !== 'servidor').map((a) => (
             <label key={a.chave}><input type="checkbox" checked={c.analiticos.includes(a.chave)} onChange={() => toggleAn(a.chave)} /><span style={{ color: groupOf(a.grupo).c, display: 'flex' }}><Icon n={AN_ICON[a.chave]} style={{ width: 15, height: 15 }} /></span>{a.nome}</label>
           ))}</div></div>
-          <div className="sect">Localização</div>
+          </>}
+          <div className="sect">Localização{itscam && <span className="muted" style={{ fontWeight: 400 }}> · necessária para o mapa e a velocidade média</span>}</div>
           <div className="f"><label>Rodovia</label><input value={c.rodovia || ''} onChange={set('rodovia')} /></div>
           <div className="f"><label>km</label><input value={c.km} onChange={set('km')} placeholder="611,2" /></div>
           <div className="f"><label>Latitude</label><input className="mono" value={c.latitude} onChange={set('latitude')} placeholder="-25.80512" /></div>
@@ -135,6 +156,56 @@ function CameraForm({ init, ans, onClose, onSaved }) {
         </div>
         <div className="mf">{c.id && <button className="btn" style={{ marginRight: 'auto', color: 'var(--bad)' }} onClick={remover}>Remover</button>}<button className="btn" onClick={onClose}>Cancelar</button><button className="btn pri" disabled={busy} onClick={salvar}>Salvar</button></div>
       </div></div>
+    </div>
+  );
+}
+
+const CORPO_ITSCAM = `{
+    "cameraId": "{{cameraId}}",
+    "equipmentId": "{{equipmentId}}",
+    "registerId": "{{registerId}}",
+    "timestamp": "{{utcYear}}-{{utcMonth}}-{{utcDay}}T{{utcHours}}:{{utcMinutes}}:{{utcSeconds}}.{{utcMilliseconds}}Z",
+    "latitude": "{{latitude}}",
+    "longitude": "{{longitude}}",
+    "recognitionList": {{recognitionList}},
+    "imageList": {{imageList}}
+}`;
+
+/** Passo a passo para configurar a ITSCAM (Equipamento > Servidores > Cliente REST API). */
+function ItscamConfig({ c, setC }) {
+  const { toast } = useApp();
+  const host = window.location.host;
+  const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname);
+  const caminho = c.chave_envio ? `/itscam/${c.chave_envio}` : null;
+  const copiar = (t) => navigator.clipboard?.writeText(t).then(() => toast('Copiado.'));
+  const Linha = ({ k, v, mono, copy }) => (
+    <div className="itc-l"><span>{k}</span><b className={mono ? 'mono' : ''}>{v}</b>{copy && <button type="button" className="btn sm" onClick={() => copiar(copy)}>Copiar</button>}</div>
+  );
+  return (
+    <div className="f full itc">
+      <div className="itc-h"><Icon n="plate" /><div><b>Configuração na câmera</b><small>Interface da ITSCAM → Equipamento → Servidores → aba <b>Cliente REST API 1</b> (ou 2, se a 1 já estiver em uso)</small></div></div>
+      {!caminho ? <p className="muted itc-p">Salve a câmera para gerar a URL de envio.</p> : (
+        <>
+          <Linha k="Habilitar Cliente REST API" v="Ligado" />
+          <Linha k="Método HTTP" v="POST" />
+          <Linha k="URL · esquema" v={window.location.protocol === 'https:' ? 'HTTPS' : 'HTTP'} />
+          <Linha k="URL · host" v={host} mono copy={host} />
+          <Linha k="URL · caminho" v={caminho} mono copy={caminho} />
+          <Linha k="Query e Header" v="nenhum" />
+          <Linha k="Variante / tipo do corpo" v="Singlepart · JSON" />
+          <div className="itc-l alto"><span>Dados do corpo</span><pre className="itc-pre">{CORPO_ITSCAM}</pre><button type="button" className="btn sm" onClick={() => copiar(CORPO_ITSCAM)}>Copiar</button></div>
+          <Linha k="Qualidade / resolução do JPEG" v="85 % · Original (ou 1280 px para economizar rede)" />
+          <Linha k="Timeout · Retentativas" v="10 s · 2" />
+          <Linha k="Enviar capturas sem placa" v="Desligado" />
+          <Linha k="Persistência" v="Ligado (reenvia o que falhar se a rede cair)" />
+          <div className="itc-foot">
+            {local && <span className="itc-warn">Você está acessando o sistema por um endereço local. A câmera precisa do endereço público do servidor (ex.: o IP da AWS).</span>}
+            <a href={caminho} target="_blank" rel="noreferrer">Testar a URL no navegador</a>
+            {c.id && <button type="button" className="btn sm" onClick={() => setC({ ...c, nova_chave: true })} disabled={c.nova_chave}>{c.nova_chave ? 'Nova chave ao salvar' : 'Gerar nova chave'}</button>}
+          </div>
+          <p className="muted itc-p">O corpo acima é o modelo padrão da câmera. A série (MAC) é preenchida sozinha no primeiro envio. Cada placa lida vira uma passagem (LPR) e entra na velocidade média.</p>
+        </>
+      )}
     </div>
   );
 }

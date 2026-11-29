@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS cameras (
   url_base     VARCHAR(200) NOT NULL,            -- http://localhost:63519 (túnel) ou http://192.168.1.108
   usuario      VARCHAR(60)  NOT NULL DEFAULT 'admin',
   senha_enc    VARCHAR(300) NULL,                -- AES-256-GCM (chave no .env)
-  acesso       ENUM('http_api','sdk','itsapi_push') NOT NULL DEFAULT 'http_api',
+  acesso       ENUM('http_api','sdk','itsapi_push','itscam_rest') NOT NULL DEFAULT 'http_api', -- itscam_rest: ITSCAM envia (Cliente REST API)
+  chave_envio  VARCHAR(40)  NULL UNIQUE,         -- itscam_rest: vai no caminho da URL configurada na câmera
   modo_eventos ENUM('attachFileProc','eventManager','desligado') NOT NULL DEFAULT 'attachFileProc',
   canal        INT          NOT NULL DEFAULT 1,
   faixas       INT          NOT NULL DEFAULT 2,
@@ -95,7 +96,7 @@ CREATE TABLE IF NOT EXISTS eventos (
   camera_id        INT UNSIGNED NULL,
   chave            VARCHAR(30)  NULL,              -- analítico (NULL = código sem mapeamento)
   codigo_origem    VARCHAR(80)  NOT NULL,          -- código original da câmera
-  origem           ENUM('http_api','itsapi','mock') NOT NULL,
+  origem           ENUM('http_api','itsapi','mock','itscam') NOT NULL,
   ocorrido_em      DATETIME(3)  NOT NULL,
   recebido_em      DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   placa            VARCHAR(12)  NULL,
@@ -153,7 +154,7 @@ CREATE TABLE IF NOT EXISTS evento_log (
 CREATE TABLE IF NOT EXISTS eventos_brutos (
   id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   camera_id   INT UNSIGNED NULL,
-  origem      ENUM('http_api','itsapi','mock') NOT NULL,
+  origem      ENUM('http_api','itsapi','mock','itscam') NOT NULL,
   codigo      VARCHAR(80)  NULL,
   recebido_em DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   imagens     INT          NOT NULL DEFAULT 0,
@@ -162,4 +163,62 @@ CREATE TABLE IF NOT EXISTS eventos_brutos (
   erro        VARCHAR(300) NULL,
   INDEX ix_bruto_data (recebido_em),
   CONSTRAINT fk_bruto_camera FOREIGN KEY (camera_id) REFERENCES cameras(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ---------- Velocidade média (trechos entre duas câmeras) ----------
+CREATE TABLE IF NOT EXISTS trechos (
+  id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  nome           VARCHAR(120) NOT NULL,
+  rodovia        VARCHAR(40)  NULL,
+  cam_entrada_id INT UNSIGNED NOT NULL,          -- ponto A
+  cam_saida_id   INT UNSIGNED NOT NULL,          -- ponto B (sentido A → B)
+  distancia_m    INT UNSIGNED NOT NULL,          -- pela estrada, não em linha reta
+  limite_kmh     INT UNSIGNED NOT NULL,
+  tolerancia_kmh INT UNSIGNED NOT NULL DEFAULT 7,
+  tempo_max_min  INT UNSIGNED NOT NULL DEFAULT 30, -- depois disso a passagem por A expira (saiu da via, parou)
+  geometria      JSON         NULL,              -- traçado [[lng,lat],...] para o mapa
+  ativo          TINYINT(1)   NOT NULL DEFAULT 1,
+  criado_em      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_tr_ent FOREIGN KEY (cam_entrada_id) REFERENCES cameras(id) ON DELETE CASCADE,
+  CONSTRAINT fk_tr_sai FOREIGN KEY (cam_saida_id) REFERENCES cameras(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Toda placa lida nas câmeras de algum trecho (só texto; apagadas depois de 48 h).
+-- A foto fica num cache temporário (storage/tmp) e só é guardada se a passagem virar prova de infração.
+CREATE TABLE IF NOT EXISTS passagens (
+  id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  camera_id       INT UNSIGNED NOT NULL,
+  placa           VARCHAR(12)  NOT NULL,
+  ocorrido_em     DATETIME(3)  NOT NULL,
+  faixa           INT          NULL,
+  tipo_veiculo    VARCHAR(40)  NULL,
+  cor_veiculo     VARCHAR(30)  NULL,
+  marca           VARCHAR(40)  NULL,
+  placa_confianca INT          NULL,
+  velocidade      INT          NULL,             -- velocidade pontual medida pela câmera, se houver
+  fotos_tmp       JSON         NULL,             -- [{tipo, caminho}] no cache temporário
+  evento_id       BIGINT UNSIGNED NULL,          -- registro (LPR ou infração) desta passagem, quando existe
+  INDEX ix_pass_cam (camera_id, placa, ocorrido_em),
+  INDEX ix_pass_data (ocorrido_em),
+  CONSTRAINT fk_pass_cam FOREIGN KEY (camera_id) REFERENCES cameras(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Cada veículo que passou em A e depois em B: base do monitoramento e do dashboard do trecho.
+CREATE TABLE IF NOT EXISTS trecho_pares (
+  id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  trecho_id   INT UNSIGNED NOT NULL,
+  placa       VARCHAR(12)  NOT NULL,
+  entrada_id  BIGINT UNSIGNED NOT NULL,          -- passagens.id em A
+  saida_id    BIGINT UNSIGNED NOT NULL,          -- passagens.id em B
+  entrada_em  DATETIME(3)  NOT NULL,
+  saida_em    DATETIME(3)  NOT NULL,
+  tempo_s     DECIMAL(8,1) NOT NULL,
+  vel_media   DECIMAL(5,1) NOT NULL,
+  tipo_veiculo VARCHAR(40) NULL,
+  aproximado  TINYINT(1)   NOT NULL DEFAULT 0,   -- placa bateu com 1 caractere de diferença
+  excesso     TINYINT(1)   NOT NULL DEFAULT 0,
+  evento_id   BIGINT UNSIGNED NULL,              -- infração gerada
+  INDEX ix_par_trecho (trecho_id, saida_em),
+  INDEX ix_par_entrada (entrada_id),
+  CONSTRAINT fk_par_trecho FOREIGN KEY (trecho_id) REFERENCES trechos(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

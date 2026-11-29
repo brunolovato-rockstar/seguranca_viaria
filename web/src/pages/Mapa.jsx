@@ -1,6 +1,6 @@
 // Mapa das câmeras (Mapbox): status, detecções do dia e últimos registros de cada ponto.
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { api, media } from '../api.js';
@@ -8,13 +8,43 @@ import { bus, useApp } from '../App.jsx';
 import { AN_ICON, AnBadge, Head, Icon, Plate, fmtT, groupOf } from '../ui.jsx';
 import { LiveImage } from './AoVivo.jsx';
 import EventModal from '../components/EventModal.jsx';
+import { fmtKm, fmtTempo, fmtVel, nivel } from './VelocidadeMedia.jsx';
+
+// trechos de velocidade média: linha entre as câmeras, colorida pela média dos últimos 15 min
+const COR_NIVEL = { ok: '#1F8A4C', warn: '#D08A00', bad: '#C2363B', mute: '#8693A2' };
+function trechosGeo(trechos, selId) {
+  return {
+    type: 'FeatureCollection',
+    features: trechos.filter((t) => t.ativo && (t.geometria || (t.ent_lat != null && t.sai_lat != null))).map((t) => ({
+      type: 'Feature',
+      properties: { id: t.id, cor: COR_NIVEL[t.recente.n ? nivel(t.recente.media, t) : 'mute'], sel: t.id === selId ? 1 : 0 },
+      geometry: { type: 'LineString', coordinates: t.geometria || [[t.ent_lng, t.ent_lat], [t.sai_lng, t.sai_lat]] },
+    })),
+  };
+}
+function camadasTrechos(m, geo, onClick) {
+  if (!m.isStyleLoaded()) return;
+  const src = m.getSource('sv-trechos');
+  if (src) { src.setData(geo); return; }
+  m.addSource('sv-trechos', { type: 'geojson', data: geo });
+  m.addLayer({ id: 'sv-trechos-casing', type: 'line', source: 'sv-trechos', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['case', ['==', ['get', 'sel'], 1], 14, 10] } });
+  m.addLayer({ id: 'sv-trechos-line', type: 'line', source: 'sv-trechos', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': ['get', 'cor'], 'line-width': ['case', ['==', ['get', 'sel'], 1], 8, 5] } });
+  if (!m.__svTrechoClick) {
+    m.on('click', 'sv-trechos-line', (e) => onClick(e.features?.[0]?.properties?.id));
+    m.on('mouseenter', 'sv-trechos-line', () => { m.getCanvas().style.cursor = 'pointer'; });
+    m.on('mouseleave', 'sv-trechos-line', () => { m.getCanvas().style.cursor = ''; });
+    m.__svTrechoClick = true;
+  }
+}
 
 const ESTILOS = {
   mapa: { day: 'mapbox://styles/mapbox/streets-v12', night: 'mapbox://styles/mapbox/navigation-night-v1' },
   cinza: { day: 'mapbox://styles/mapbox/light-v11', night: 'mapbox://styles/mapbox/dark-v11' },
   satelite: { day: 'mapbox://styles/mapbox/satellite-streets-v12', night: 'mapbox://styles/mapbox/satellite-streets-v12' },
 };
-const OK = ['online', 'aguardando push', 'captura pausada', 'eventos desligados'];
+const OK = ['online', 'aguardando push', 'aguardando envio', 'sem envios recentes', 'captura pausada', 'eventos desligados'];
 const estadoDe = (c) => {
   if (!c.ativo) return { k: 'off', t: 'Desativada' };
   const e = c.status?.estado;
@@ -179,6 +209,13 @@ export default function Mapa() {
   const marks = useRef(new Map());
   const estiloAtual = useRef(null);
   const [dados, setDados] = useState(null);
+  const [sp, setSp] = useSearchParams();
+  const [trechos, setTrechos] = useState([]);
+  const [selTr, setSelTr] = useState(() => Number(sp.get('trecho')) || null);
+  const [vmEvs, setVmEvs] = useState([]);
+  const popups = useRef([]);
+  const selTrRef = useRef(selTr);
+  selTrRef.current = selTr;
   const [erro, setErro] = useState('');
   const [sel, setSel] = useState(null);
   const [camada, setCamada] = useState(() => localStorage.getItem('sv_map_camada') || 'mapa');
@@ -202,14 +239,18 @@ export default function Mapa() {
   useEffect(() => { localStorage.setItem('sv_map_cont_vis', JSON.stringify(contVis)); }, [contVis]);
   useEffect(() => { localStorage.setItem('sv_map_video', JSON.stringify(video)); }, [video]);
 
-  const load = useCallback(() => api('/mapa').then(setDados).catch((e) => setErro(e.message)), []);
+  const load = useCallback(() => {
+    api('/trechos').then(setTrechos).catch(() => {});
+    return api('/mapa').then(setDados).catch((e) => setErro(e.message));
+  }, []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     let t = null;
     const later = () => { clearTimeout(t); t = setTimeout(load, 1500); };
     bus.addEventListener('evento', later);
     bus.addEventListener('camera_status', later);
-    return () => { clearTimeout(t); bus.removeEventListener('evento', later); bus.removeEventListener('camera_status', later); };
+    bus.addEventListener('vm_par', later);
+    return () => { clearTimeout(t); bus.removeEventListener('evento', later); bus.removeEventListener('camera_status', later); bus.removeEventListener('vm_par', later); };
   }, [load]);
 
   const cams = dados?.cameras || [];
@@ -248,7 +289,10 @@ export default function Mapa() {
       m.fitBounds(b, { padding: 80, maxZoom: 15, duration: 0 });
     }
     // a cada troca de estilo (mapa/cinza/satélite, dia/noite) o 3D precisa ser recolocado
-    m.on('style.load', () => aplica3D(m, tresRef.current, modeRef.current, false));
+    m.on('style.load', () => {
+      aplica3D(m, tresRef.current, modeRef.current, false);
+      camadasTrechos(m, trechosGeo(trechosRef.current, selTrRef.current), escolherTrecho.current);
+    });
     map.current = m;
     estiloAtual.current = dados.estilo || ESTILOS[camada][mode];
     return () => { m.remove(); map.current = null; marks.current.clear(); };
@@ -267,6 +311,42 @@ export default function Mapa() {
     if (map.current) aplica3D(map.current, tres, mode, true);
   }, [tres]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // trechos de velocidade média
+  const trechosRef = useRef(trechos);
+  trechosRef.current = trechos;
+  const escolherTrecho = useRef(null);
+  escolherTrecho.current = (id) => { if (id) { setSel(null); setSelTr(id); } };
+  useEffect(() => { if (map.current) camadasTrechos(map.current, trechosGeo(trechos, selTr), escolherTrecho.current); }, [trechos, selTr, dados?.token]);
+  const trAtual = trechos.find((t) => t.id === selTr) || null;
+  useEffect(() => { // ao escolher um trecho: enquadra A e B, e mostra as infrações dele
+    popups.current.forEach((p) => p.remove()); popups.current = [];
+    if (!trAtual) { setVmEvs([]); return; }
+    const m = map.current;
+    const coords = trAtual.geometria || [[trAtual.ent_lng, trAtual.ent_lat], [trAtual.sai_lng, trAtual.sai_lat]];
+    if (m && coords.every((c) => c[0] != null)) {
+      const b = new mapboxgl.LngLatBounds();
+      coords.forEach((c) => b.extend(c));
+      m.fitBounds(b, { padding: { top: 250, bottom: 90, left: 80, right: 80 }, maxZoom: 16, duration: 900 });
+    }
+    api('/eventos?chaves=vel_media&size=60').then((r) => setVmEvs(r.items.filter((e) => {
+      try { const d = typeof e.dados === 'string' ? JSON.parse(e.dados) : e.dados; return d?.vel_media?.trecho_id === trAtual.id; } catch { return false; }
+    }).slice(0, 15))).catch(() => setVmEvs([]));
+    // veio de uma infração (?evento=): marca a entrada e a saída daquele veículo
+    const evId = Number(sp.get('evento'));
+    if (evId && m) {
+      api(`/eventos/${evId}`).then((ev) => {
+        const d = typeof ev.dados === 'string' ? JSON.parse(ev.dados) : ev.dados;
+        const vm = d?.vel_media;
+        if (!vm || vm.trecho_id !== trAtual.id) return;
+        const pA = [trAtual.ent_lng, trAtual.ent_lat], pB = [trAtual.sai_lng, trAtual.sai_lat];
+        const mk = (pos, html, cls) => new mapboxgl.Popup({ closeButton: false, closeOnClick: false, className: `vm-pop ${cls}`, offset: 38, anchor: 'bottom' }).setLngLat(pos).setHTML(html).addTo(m);
+        if (pA[0] != null) popups.current.push(mk(pA, `<b>A · ${vm.entrada.camera_codigo}</b><span>${fmtT(vm.entrada.em)}</span>`, ''));
+        if (pB[0] != null) popups.current.push(mk(pB, `<b>B · ${vm.saida.camera_codigo}</b><span>${fmtT(vm.saida.em)}</span><em>${fmtVel(vm.velocidade)} km/h · ${ev.placa || ''}</em>`, 'bad'));
+      }).catch(() => {});
+    }
+  }, [selTr, trAtual?.id, dados?.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fecharTrecho = () => { setSelTr(null); if (sp.get('trecho')) setSp({}); };
+
   // marcadores
   useEffect(() => {
     const m = map.current;
@@ -277,7 +357,7 @@ export default function Mapa() {
       let mk = marks.current.get(c.id);
       if (!mk) {
         const el = markerEl(c);
-        el.addEventListener('click', (e) => { e.stopPropagation(); setSel(c.id); });
+        el.addEventListener('click', (e) => { e.stopPropagation(); setSelTr(null); setSel(c.id); });
         mk = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([c.longitude, c.latitude]).addTo(m);
         marks.current.set(c.id, mk);
       }
@@ -361,7 +441,48 @@ export default function Mapa() {
         </div>
 
         <div className="panel map-side">
-          {!atual ? (
+          {trAtual ? (
+            <>
+              <div className="panel-h">
+                <button className="btn icon sm" onClick={fecharTrecho} title="Voltar à lista"><Icon n="chevL" /></button>
+                Velocidade média
+                <span className={`badge st-${trAtual.recente.n ? nivel(trAtual.recente.media, trAtual) : 'mute'}`} style={{ marginLeft: 'auto' }}>{trAtual.recente.n ? `${fmtVel(trAtual.recente.media)} km/h` : 'sem dados'}</span>
+              </div>
+              <div className="ms-body">
+                <div className="ms-head">
+                  <b>{trAtual.nome}</b>
+                  <small className="vm-rota"><span className="vm-pt">A</span>{trAtual.ent_codigo}<span className="vm-seta" />{fmtKm(trAtual.distancia_m)}<span className="vm-seta" /><span className="vm-pt">B</span>{trAtual.sai_codigo}</small>
+                  <small>Limite {trAtual.limite_kmh} km/h · infração acima de {trAtual.limite_kmh + trAtual.tolerancia_kmh} km/h</small>
+                </div>
+                <div className="ms-kpis">
+                  <div><small>Média 15 min</small><b>{fmtVel(trAtual.recente.media)}</b></div>
+                  <div><small>No trecho agora</small><b>{trAtual.dentro}</b></div>
+                  <div><small>Infrações hoje</small><b>{trAtual.hoje.infracoes}</b></div>
+                </div>
+                <div className="ms-actions">
+                  <button className="btn" onClick={() => nav('/velocidade-media')}><Icon n="avgspeed" />Monitoramento</button>
+                  <button className="btn" onClick={() => nav('/registros?chaves=vel_media')}><Icon n="records" />Registros</button>
+                </div>
+                <h6 className="ms-h">Infrações neste trecho</h6>
+                <div className="ms-evs">
+                  {vmEvs.map((e) => {
+                    const d = typeof e.dados === 'string' ? JSON.parse(e.dados) : e.dados;
+                    const v = d.vel_media;
+                    return (
+                      <button key={e.id} className={`ms-ev ${Number(sp.get('evento')) === e.id ? 'novo' : ''}`} onClick={() => setOpen(e.id)}>
+                        {e.imagens?.[1] ? <img src={media(e.imagens[e.imagens.length - 1].url)} alt="" loading="lazy" /> : <span className="noimg" />}
+                        <span className="ms-ev-t">
+                          <span className="ms-ev-an"><b className="vm-ev-v">{fmtVel(v.velocidade)} km/h</b><span className="muted">em {fmtTempo(v.tempo_s)}</span></span>
+                          <span className="ms-ev-l"><Plate p={e.placa} /><small>{fmtT(e.ocorrido_em)} · #{e.id}</small></span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {!vmEvs.length && <p className="muted ms-p">Nenhuma infração registrada.</p>}
+                </div>
+              </div>
+            </>
+          ) : !atual ? (
             <>
               <div className="panel-h">Câmeras<span className="r muted">{noMapa.length} de {cams.length} no mapa</span></div>
               <div className="ms-list">
@@ -377,6 +498,21 @@ export default function Mapa() {
                   );
                 })}
                 {!cams.length && <div className="empty">Nenhuma câmera cadastrada.</div>}
+                {trechos.some((t) => t.ativo) && (
+                  <>
+                    <h6 className="ms-h ms-h-list">Trechos de velocidade média</h6>
+                    {trechos.filter((t) => t.ativo).map((t) => {
+                      const n = t.recente.n ? nivel(t.recente.media, t) : 'mute';
+                      return (
+                        <button key={`t${t.id}`} className="ms-cam" onClick={() => { setSel(null); setSelTr(t.id); }}>
+                          <i className="vm-traco" style={{ background: COR_NIVEL[n] }} />
+                          <span className="ms-t"><b>{t.nome}</b><small>{t.ent_codigo} → {t.sai_codigo} · {fmtKm(t.distancia_m)} · limite {t.limite_kmh}</small></span>
+                          <span className="ms-n"><b>{t.recente.n ? fmtVel(t.recente.media) : '—'}</b><small>km/h</small></span>
+                        </button>
+                      );
+                    })}
+                  </>
+                )}
               </div>
             </>
           ) : (
@@ -429,7 +565,7 @@ export default function Mapa() {
           )}
         </div>
       </div>
-      {open && <EventModal id={open} ids={ultimos.map((e) => e.id)} onClose={() => setOpen(null)} />}
+      {open && <EventModal id={open} ids={(trAtual ? vmEvs : ultimos).map((e) => e.id)} onClose={() => setOpen(null)} />}
     </>
   );
 }

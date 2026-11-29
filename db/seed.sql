@@ -48,5 +48,11 @@ INSERT INTO analitico_codigos (codigo, chave) VALUES
  ('TrafficDriverSmoking','fumar'),
  ('TrafficJam','congest'),
  ('TrafficNonMotorInMotorRoute','naomotor'), ('TrafficNonMotorOverload','sobrecarga'),
- ('TrafficNonMotorWithoutSafehat','capacete'), ('TrafficNonMotorWithoutSafeHat','capacete')
+ ('TrafficNonMotorWithoutSafehat','capacete'), ('TrafficNonMotorWithoutSafeHat','capacete'),
+ ('ITSCAM_LPR','anpr')
 ON DUPLICATE KEY UPDATE chave=VALUES(chave);
+
+-- Velocidade média: calculada no servidor entre duas câmeras (tela Velocidade Média > Trechos)
+INSERT INTO analiticos (chave, nome, grupo, descricao, infracao, destaque, ativo, laboratorio, execucao, gatilho) VALUES
+ ('vel_media', 'Velocidade média', 'circ', 'Média no trecho entre duas câmeras acima do limite (placa lida na entrada e na saída).', 1, 1, 1, 0, 'servidor', NULL)
+ON DUPLICATE KEY UPDATE nome=VALUES(nome), grupo=VALUES(grupo), descricao=VALUES(descricao), infracao=VALUES(infracao), execucao=VALUES(execucao);
