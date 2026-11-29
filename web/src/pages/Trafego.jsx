@@ -47,6 +47,7 @@ export default function Trafego() {
   const [faixa, setFaixa] = useState('');
   const [d, setD] = useState(null);
   const [erro, setErro] = useState('');
+  const [ajuda, setAjuda] = useState(false);
 
   useEffect(() => { api('/sat/cameras').then((r) => { setCams(r.cameras); if (!r.cameras.find((c) => c.id === cam)) setCam(r.cameras[0]?.id || null); }).catch(() => setCams([])); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (cam) localStorage.setItem('sv_sat_cam', cam); }, [cam]);
@@ -78,6 +79,7 @@ export default function Trafego() {
         <div className="db-filters">
           <label>Câmera<select value={cam || ''} onChange={(e) => setCam(Number(e.target.value))}>{(cams || []).map((x) => <option key={x.id} value={x.id}>{x.codigo} · {x.nome}</option>)}</select></label>
           <div className="segtabs">{PRESETS.map(([kk, nome]) => <button key={kk} className={preset === kk ? 'on' : ''} onClick={() => setPreset(kk)}>{nome}</button>)}</div>
+          <button className="btn" onClick={() => setAjuda(true)}><Icon n="info" />Como ler este painel</button>
           <label>Faixa<select value={faixa} onChange={(e) => setFaixa(e.target.value)}><option value="">Todas</option>{Array.from({ length: c?.faixas || 1 }, (_, i) => <option key={i + 1} value={i + 1}>Faixa {i + 1}{i === 0 ? ' (direita)' : ''}</option>)}</select></label>
         </div>
       </Head>
@@ -131,9 +133,10 @@ export default function Trafego() {
           </div>
 
           {d.calor.length > 0 && <Card title="Volume por hora e dia da semana"><Calor c={d.calor} /></Card>}
-          <Registros camId={d.camera.id} limite={d.camera.limite_kmh} />
+          <Registros camId={d.camera.id} limite={d.camera.limite_kmh} onAjuda={() => setAjuda(true)} />
         </div>
       )}
+      {ajuda && <AjudaSat limite={d?.camera.limite_kmh || 80} onClose={() => setAjuda(false)} />}
     </>
   );
 }
@@ -354,7 +357,7 @@ function Calor({ c }) {
 }
 
 /** Registros por veículo, ao vivo (o "Relatório Registros SAT"). */
-function Registros({ camId, limite }) {
+function Registros({ camId, limite, onAjuda }) {
   const [vs, setVs] = useState([]);
   const [novos, setNovos] = useState(() => new Set());
   useEffect(() => { api(`/sat/veiculos?camera=${camId}&limit=40`).then(setVs).catch(() => {}); }, [camId]);
@@ -372,6 +375,12 @@ function Registros({ camId, limite }) {
   const fonte = useMemo(() => vs.find((v) => v.fonte)?.fonte, [vs]);
   return (
     <Card title="Registros por veículo" sub={`ao vivo · headway e gap ${fonte === 'camera' ? 'enviados pela câmera' : 'calculados pelo servidor (a câmera não mandou)'}`}>
+      <div className="sat-legcor">
+        <span><i className="r" />Velocidade acima do limite{limite ? ` (${limite} km/h)` : ''}</span>
+        <span><i className="r" />Headway/gap &lt; 1 s · muito colado</span>
+        <span><i className="o" />1 a 2 s · abaixo da regra dos 2 segundos</span>
+        <button className="db-lk" onClick={onAjuda}>O que é headway e gap?</button>
+      </div>
       <div className="sat-reg">
         <table>
           <thead><tr><th>Hora</th><th>Faixa</th><th>Classe</th><th>Velocidade</th><th>Comprimento</th><th>Headway</th><th>Gap</th></tr></thead>
@@ -392,5 +401,151 @@ function Registros({ camId, limite }) {
         </table>
       </div>
     </Card>
+  );
+}
+
+/* ---------- ajuda ilustrada ---------- */
+
+const m = (s, kmh) => Math.round(s * kmh / 3.6);
+
+/** Carro visto de cima, apontando para a direita (frente em x + w). */
+function Carro({ x, y, w = 70, cor = '#5B7393', caminhao }) {
+  const h = caminhao ? 34 : 28;
+  return (
+    <g transform={`translate(${x},${y - h / 2})`}>
+      <rect width={w} height={h} rx={caminhao ? 3 : 7} fill={cor} />
+      {caminhao ? <rect x={w - 18} y="2" width="16" height={h - 4} rx="2" fill="#ffffff" opacity=".35" />
+        : <><rect x={w - 24} y="4" width="11" height={h - 8} rx="2" fill="#ffffff" opacity=".45" /><rect x="10" y="5" width="9" height={h - 10} rx="2" fill="#ffffff" opacity=".3" /></>}
+    </g>
+  );
+}
+
+function AjudaSat({ limite, onClose }) {
+  useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="mwrap"><div className="modal sat-help">
+        <div className="panel-h"><Icon n="info" />Como ler o painel de Tráfego (SAT)<span className="r"><button className="btn icon" onClick={onClose}>✕</button></span></div>
+        <div className="sat-help-b">
+
+          <section>
+            <h4>1 · Headway e gap: a distância entre um veículo e o da frente</h4>
+            <svg viewBox="0 0 760 170" className="sat-fig">
+              <rect x="0" y="40" width="760" height="70" fill="#3A4148" rx="4" />
+              <line x1="0" y1="75" x2="760" y2="75" stroke="#fff" strokeDasharray="18 14" strokeWidth="2" opacity=".5" />
+              <Carro x={90} y={57} cor="#2B5EA7" />
+              <Carro x={430} y={57} cor="#5B7393" />
+              <text x="125" y="98" className="sf-w" textAnchor="middle">VEÍCULO DE TRÁS</text>
+              <text x="465" y="98" className="sf-w" textAnchor="middle">VEÍCULO DA FRENTE</text>
+              <path d="M690 92 l40 0 m-10 -7 l10 7 l-10 7" stroke="#fff" strokeWidth="2" fill="none" opacity=".7" />
+              <text x="700" y="128" className="sf-s" textAnchor="middle">sentido</text>
+              {/* headway: frente a frente */}
+              <line x1="160" y1="132" x2="500" y2="132" className="sf-hw" />
+              <line x1="160" y1="124" x2="160" y2="140" className="sf-hw" /><line x1="500" y1="124" x2="500" y2="140" className="sf-hw" />
+              <text x="330" y="156" className="sf-l hw" textAnchor="middle">HEADWAY · da frente de um até a frente do outro</text>
+              {/* gap: traseira da frente até frente de trás */}
+              <line x1="160" y1="20" x2="430" y2="20" className="sf-gap" transform="translate(0,0)" />
+              <line x1="160" y1="12" x2="160" y2="28" className="sf-gap" /><line x1="430" y1="12" x2="430" y2="28" className="sf-gap" />
+              <text x="295" y="12" className="sf-l gap" textAnchor="middle">GAP · espaço livre entre os dois</text>
+            </svg>
+            <p><b>Headway</b> é o tempo (ou a distância) entre a <b>frente</b> de um veículo e a <b>frente</b> do seguinte, na mesma faixa. <b>Gap</b> é o <b>espaço livre</b>: da traseira do veículo da frente até a frente do de trás. A diferença entre os dois é o comprimento do veículo da frente. A câmera mede os dois e manda no veículo de trás; em segundos e em metros (a distância depende da velocidade).</p>
+          </section>
+
+          <section>
+            <h4>2 · A regra dos 2 segundos: quando a distância vira risco</h4>
+            <svg viewBox="0 0 760 92" className="sat-fig">
+              <rect x="20" y="20" width="144" height="26" fill="#C2363B" rx="3" />
+              <rect x="164" y="20" width="144" height="26" fill="#D08A00" />
+              <rect x="308" y="20" width="432" height="26" fill="#1F8A4C" opacity=".85" rx="3" />
+              {[0, 1, 2, 3, 4, 5].map((t) => <g key={t}><line x1={20 + t * 144} x2={20 + t * 144} y1="46" y2="54" stroke="var(--muted)" /><text x={20 + t * 144} y="68" className="sf-s" textAnchor="middle">{t} s</text></g>)}
+              <text x="92" y="38" className="sf-w" textAnchor="middle">MUITO COLADO</text>
+              <text x="236" y="38" className="sf-w" textAnchor="middle">COLADO</text>
+              <text x="524" y="38" className="sf-w" textAnchor="middle">DISTÂNCIA SEGURA</text>
+              <text x="20" y="86" className="sf-s">a {limite} km/h: 1 s = {m(1, limite)} m · 2 s = {m(2, limite)} m · o carro percorre {m(1, limite)} m a cada segundo</text>
+            </svg>
+            <div className="sat-help-cores">
+              <div><i style={{ background: '#C2363B' }} /><b>Vermelho · menos de 1 s</b><span>Não dá tempo de reagir se o da frente frear (o tempo de reação de um motorista é de 0,75 a 1,5 s). É o principal ponto crítico: colisão traseira.</span></div>
+              <div><i style={{ background: '#D08A00' }} /><b>Laranja · de 1 a 2 s</b><span>Abaixo da regra dos 2 segundos recomendada. Normal em trânsito lento, preocupante em velocidade alta.</span></div>
+              <div><i style={{ background: '#1F8A4C' }} /><b>Sem cor · 2 s ou mais</b><span>Distância adequada.</span></div>
+            </div>
+            <table className="sat-help-t">
+              <thead><tr><th>Velocidade</th><th>1 s (muito colado)</th><th>2 s (mínimo seguro)</th><th>Distância de frenagem*</th></tr></thead>
+              <tbody>{[60, 80, 100, 120].map((v) => <tr key={v}><td>{v} km/h</td><td>{m(1, v)} m</td><td>{m(2, v)} m</td><td>≈ {Math.round((v / 3.6) ** 2 / (2 * 6.5))} m</td></tr>)}</tbody>
+            </table>
+            <small className="muted">* só a frenagem, em pista seca (desaceleração de 6,5 m/s²), sem contar o tempo de reação.</small>
+          </section>
+
+          <section>
+            <h4>3 · Velocidade</h4>
+            <svg viewBox="0 0 760 100" className="sat-fig">
+              {[[40, 62], [95, 70], [150, 74], [205, 78], [260, 79], [315, 83], [370, 86], [425, 91], [480, 98], [535, 104]].map(([x, v], i) => {
+                const y = 88 - (v - 50) * 1.25;
+                return <g key={i}><circle cx={x} cy={y} r="9" fill={v > limite ? '#C2363B' : '#5B7393'} /><text x={x} y={y + 3.5} className="sf-w sm" textAnchor="middle">{v}</text></g>;
+              })}
+              <line x1="20" x2="560" y1={88 - (limite - 50) * 1.25} y2={88 - (limite - 50) * 1.25} stroke="#C2363B" strokeDasharray="5 4" />
+              <text x="566" y={88 - (limite - 50) * 1.25 + 4} className="sf-l" fill="#C2363B">limite {limite} km/h</text>
+              <text x="566" y={88 - (limite - 50) * 1.25 + 22} className="sf-s">cada bolinha = um veículo</text>
+            </svg>
+            <p><b>Vermelho</b> na velocidade = acima do limite cadastrado para o ponto. <b>Velocidade média</b> é a média de todos; <b>V85</b> é a velocidade que 85% dos veículos não passam (a referência usada em engenharia de tráfego para definir limites). <b>Dispersão</b> (± km/h) mostra o quanto as velocidades variam: quanto maior, mais ultrapassagens e mais risco, mesmo com média baixa.</p>
+            <p className="sat-help-obs">A velocidade do SAT é estatística: para virar multa por excesso de velocidade, o medidor precisa ser aprovado e aferido pelo Inmetro.</p>
+          </section>
+
+          <section>
+            <h4>4 · Faixas e veículos pesados</h4>
+            <svg viewBox="0 0 760 150" className="sat-fig">
+              <rect x="0" y="10" width="760" height="130" fill="#3A4148" rx="4" />
+              {[53, 96].map((y) => <line key={y} x1="0" y1={y} x2="760" y2={y} stroke="#fff" strokeDasharray="18 14" strokeWidth="2" opacity=".5" />)}
+              <text x="12" y="36" className="sf-w">FAIXA 3 · esquerda</text><text x="12" y="79" className="sf-w">FAIXA 2</text><text x="12" y="122" className="sf-w">FAIXA 1 · direita</text>
+              <Carro x={430} y={31} cor="#0D9488" w={120} caminhao />
+              <rect x="424" y="10" width="132" height="43" fill="none" stroke="#C2363B" strokeWidth="3" rx="4" />
+              <Carro x={250} y={75} cor="#2B5EA7" /><Carro x={560} y={118} cor="#0D9488" w={120} caminhao /><Carro x={300} y={118} cor="#5B7393" />
+              <path d="M690 140 l0 0" />
+            </svg>
+            <p>A <b>faixa 1 é a mais à direita</b> no sentido do tráfego. Caminhões e ônibus devem andar pela direita (CTB art. 185, II): <b>pesado na faixa da esquerda</b> (contorno vermelho) atrapalha o fluxo e força ultrapassagens pela direita. No painel, o % mostra quantos dos pesados estavam na faixa mais à esquerda.</p>
+          </section>
+
+          <section>
+            <h4>5 · Nível de serviço, densidade e ocupação</h4>
+            <div className="sat-help-ns">
+              {[['A', '≤ 7', 'Fluxo livre'], ['B', '≤ 11', 'Quase livre'], ['C', '≤ 16', 'Estável'], ['D', '≤ 22', 'Perto do instável'], ['E', '≤ 28', 'Na capacidade'], ['F', '> 28', 'Congestionado']].map(([l, dd, t]) => (
+                <div key={l} style={{ '--ns': NIVEL_COR[l] }}><b>{l}</b><span>{t}</span><small>{dd} veíc./km/faixa</small></div>
+              ))}
+            </div>
+            <p><b>Densidade</b> = quantos veículos cabem em 1 km de uma faixa (fluxo ÷ velocidade). O <b>nível de serviço</b> (Highway Capacity Manual) vai de <b>A</b> (livre) a <b>F</b> (congestionado). Em <b>D e E</b> qualquer freada vira efeito sanfona: é onde mais acontecem colisões traseiras em série.</p>
+            <svg viewBox="0 0 760 80" className="sat-fig">
+              <rect x="0" y="8" width="760" height="56" fill="#3A4148" rx="4" />
+              <rect x="330" y="8" width="100" height="56" fill="#0F7BE0" opacity=".35" />
+              <text x="380" y="77" className="sf-s" textAnchor="middle">zona de detecção (laço virtual)</text>
+              <Carro x={360} y={36} cor="#2B5EA7" />
+            </svg>
+            <p><b>Ocupação</b> = % do tempo em que havia um veículo dentro da zona de detecção. Ocupação alta com velocidade baixa indica fila.</p>
+          </section>
+
+          <section>
+            <h4>6 · Quedas bruscas de velocidade</h4>
+            <svg viewBox="0 0 760 90" className="sat-fig">
+              <polyline points="20,25 120,22 220,26 320,24 380,70 440,74 540,40 640,28 740,24" fill="none" stroke="var(--v-seq)" strokeWidth="2.5" />
+              <circle cx="380" cy="70" r="7" fill="#C2363B" />
+              <text x="392" y="60" className="sf-l" fill="#C2363B">queda de 40% em 5 min</text>
+            </svg>
+            <p>Quando a velocidade média de 5 min cai mais de 40% em relação aos 15 min anteriores, é sinal de <b>fila, acidente ou obstáculo à frente</b> (onda de choque). Quem chega rápido nessa fila é o caso clássico de engavetamento.</p>
+          </section>
+
+          <section className="sat-help-crit">
+            <h4>O que olhar primeiro · pontos críticos</h4>
+            <ol>
+              <li><b>Muito colados (&lt; 1 s) em velocidade alta</b>, principalmente caminhões: maior risco de colisão traseira grave.</li>
+              <li><b>Quedas bruscas</b>: fila se formando, risco de engavetamento.</li>
+              <li><b>Nível de serviço D, E ou F</b> com muitos colados: efeito sanfona.</li>
+              <li><b>Dispersão alta</b> e <b>acima do limite</b> alto: diferença de velocidade entre os veículos.</li>
+              <li><b>Pesados na faixa da esquerda</b>: ultrapassagens pela direita.</li>
+              <li><b>Infrações por mil veículos</b>: compara o risco entre pontos com volumes diferentes.</li>
+            </ol>
+            <p className="sat-help-obs">Por enquanto é estatística. Para virar infração falta a placa e a foto do veículo (LPR na mesma faixa, no mesmo instante). Os candidatos estão em <b>Analíticos de IA → Em laboratório</b>: distância de segurança (art. 192) e pesado fora da faixa da direita (art. 185).</p>
+          </section>
+        </div>
+        <div className="mf"><span className="sp">Esc fecha</span><button className="btn" onClick={onClose}>Fechar</button></div>
+      </div></div>
+    </div>
   );
 }

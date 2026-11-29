@@ -45,6 +45,7 @@ const P = {
   truckbed: <><path d="M2 17V8h11v9M13 11h4l3 3v3h-7" /><circle cx="6" cy="18" r="2" /><circle cx="17" cy="18" r="2" /><circle cx="5" cy="4" r="1.5" /><circle cx="10" cy="4" r="1.5" /></>,
   flask: <><path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3" /><path d="M7 15h10" /></>,
   colado: <><rect x="2" y="9" width="8" height="6" rx="1.5" /><rect x="12" y="9" width="8" height="6" rx="1.5" /><path d="M10 12h2M21 7v10M3 18h18" strokeDasharray="0" /></>,
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></>,
   traffic: <><path d="M5 21L9 3M19 21L15 3" /><path d="M12 4v2.5M12 10.5v3M12 17.5v3" /></>,
   avgspeed: <><circle cx="4" cy="18" r="2" /><circle cx="20" cy="18" r="2" /><path d="M6 18h12" strokeDasharray="2 2" /><path d="M6.5 12a5.5 5.5 0 0 1 11 0" /><path d="M12 12l3-3.5" /></>,
   plate: <><rect x="2" y="7" width="20" height="10" rx="2" /><path d="M6 12h3M11 12h2M15 12h3" /></>,
