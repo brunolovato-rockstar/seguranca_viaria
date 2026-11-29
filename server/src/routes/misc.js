@@ -17,7 +17,7 @@ miscRouter.post('/captura', async (req, res) => {
 
 // Mapa: chave do Mapbox + câmeras com coordenadas, status e números do dia
 miscRouter.get('/mapa', async (req, res) => {
-  const cams = await q(`SELECT id, codigo, nome, finalidade, modelo, rodovia, km, pista, latitude, longitude, ativo FROM cameras ORDER BY codigo`);
+  const cams = await q(`SELECT id, codigo, nome, finalidade, modelo, rodovia, km, pista, latitude, longitude, ativo, acesso, faixas, limite_kmh FROM cameras ORDER BY codigo`);
   const hoje = await q(`SELECT e.camera_id, e.chave, a.nome, a.grupo, COUNT(*) n, SUM(e.status_validacao='aguardando' AND a.infracao=1) aguardando, MAX(e.ocorrido_em) ultimo
     FROM eventos e LEFT JOIN analiticos a ON a.chave=e.chave WHERE e.ocorrido_em >= CURDATE() GROUP BY e.camera_id, e.chave, a.nome, a.grupo ORDER BY n DESC`);
   const st = getStatus();

@@ -11,6 +11,9 @@ let codeMap = new Map();
 let analiticos = new Map();
 let loadedAt = 0;
 
+/** Analítico do catálogo (carregado em memória). */
+export const getAnalitico = (chave) => analiticos.get(chave) || null;
+
 export async function loadCatalog(force = false) {
   if (!force && Date.now() - loadedAt < 60000) return;
   const codes = await q('SELECT codigo, chave FROM analitico_codigos');

@@ -49,7 +49,7 @@ export default function Analiticos() {
             <Icon n="flask" />
             <div>
               <b>Em laboratório</b>
-              <small>IA própria rodando no servidor sobre a foto que chega da câmera. Cada um só olha as fotos do seu gatilho. Ficam aqui até o modelo ser validado; enquanto isso não geram registros.</small>
+              <small>IA ou regras próprias rodando no servidor, sobre a foto ou os dados SAT que chegam da câmera. Cada um só olha o que está no seu gatilho. Ficam aqui até o modelo ser validado; enquanto isso não geram registros.</small>
             </div>
           </div>
           <div className="an-val-grid">
@@ -63,15 +63,16 @@ export default function Analiticos() {
                     <small>{a.descricao}</small>
                     {a.execucao === 'servidor' && (
                       <div className="an-val-gat">
-                        <span className="an-val-lb">Analisa as fotos de</span>
+                        <span className="an-val-lb">{a.gatilho?.sat ? 'Calculado sobre' : 'Analisa as fotos de'}</span>
                         <span className="an-val-chips">
+                          {a.gatilho?.sat && <span className="anb an-veic"><Icon n="traffic" />Dados SAT · {a.gatilho.sat}</span>}
                           {(a.gatilho?.chaves || []).map((k) => <span key={k} className="anb" style={{ color: groupOf(list.find((x) => x.chave === k)?.grupo).c, background: groupOf(list.find((x) => x.chave === k)?.grupo).bg }}><Icon n={AN_ICON[k]} />{nomeDe(k)}</span>)}
                           {(a.gatilho?.veiculos || []).map((v) => <span key={v} className="anb an-veic"><Icon n={{ Caminhonete: 'truckbed', Motocicleta: 'bike' }[v] || 'plate'} />{v}</span>)}
                         </span>
                         <span className="an-val-lb">Hoje</span>
-                        {!a.ativo ? <span className="muted">Desabilitado: não olha as fotos</span> : <span><b className="mono">{a.lab?.elegiveis || 0}</b> fotos{a.lab?.ultimo ? <span className="muted"> · última às {new Date(a.lab.ultimo).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span> : null}</span>}
+                        {!a.ativo ? <span className="muted">{a.gatilho?.sat ? 'Desabilitado: não calcula' : 'Desabilitado: não olha as fotos'}</span> : <span><b className="mono">{a.lab?.elegiveis || 0}</b> {a.gatilho?.sat ? 'ocorrências' : 'fotos'}{a.lab?.ultimo ? <span className="muted"> · última às {new Date(a.lab.ultimo).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span> : null}</span>}
                         <span className="an-val-lb">Algoritmo</span>
-                        <span>{a.lab?.modelo ? 'Rodando (só teste, não grava)' : <span className="muted">Ainda não ligado</span>}</span>
+                        <span>{a.gatilho?.sat ? <span className="muted">Regra simples sobre o SAT · só estatística</span> : a.lab?.modelo ? 'Rodando (só teste, não grava)' : <span className="muted">Ainda não ligado</span>}</span>
                       </div>
                     )}
                     <span className="an-val-ft">

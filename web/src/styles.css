@@ -733,7 +733,7 @@ pre.raw { font-family: var(--fm); font-size: 11.5px; white-space: pre-wrap; word
 .vm-pop em { font-style: normal; font-weight: 700; color: #C2363B; }
 .vm-pop.bad .mapboxgl-popup-content { border-left: 3px solid #C2363B; }
 /* cadastro de câmera: tipo e configuração da ITSCAM */
-.tipo-cam { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tipo-cam { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .tipo-cam button { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; }
 .tipo-cam button .i { width: 20px; height: 20px; margin-top: 1px; color: var(--muted); flex: none; }
 .tipo-cam button b { display: block; font-size: 13px; }
@@ -780,3 +780,71 @@ pre.raw { font-family: var(--fm); font-size: 11.5px; white-space: pre-wrap; word
 .vm-chegou em { font-size: 14px; }
 .vm-chegou.ok em { color: #1F8A4C; } .vm-chegou.warn em { color: #B26A00; }
 @keyframes vmChegou { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* ---------- Tráfego (SAT) ---------- */
+.sat-sec { display: flex; align-items: baseline; gap: 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 4px 0 -4px; }
+.sat-sec span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--dim); }
+.sat-sec.seg { color: #C2363B; }
+.sat-agora { display: grid; grid-template-columns: auto minmax(0, 1.6fr) repeat(5, minmax(0, 1fr)); align-items: stretch; }
+.sat-agora > div { padding: 12px 16px; border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
+.sat-agora > div:last-child { border-right: 0; }
+.sat-ns { align-items: center; background: color-mix(in oklab, var(--ns) 12%, transparent); box-shadow: inset 4px 0 0 var(--ns); min-width: 96px; }
+.sat-ns b { font-size: 34px; line-height: 1; color: var(--ns); font-family: var(--fm); }
+.sat-ns small { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.sat-ag-t b { font-size: 14px; } .sat-ag-t span { font-size: 12px; color: var(--muted); }
+.sat-ag-k small { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.sat-ag-k b { font-size: 22px; font-family: var(--fm); font-weight: 600; line-height: 1.15; }
+.sat-ag-k span { font-size: 11.5px; color: var(--dim); }
+.sat-ag-k.bad b { color: #C2363B; }
+.sat-hw { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
+.sat-hw-r { display: grid; grid-template-columns: 52px 1fr 56px 52px; gap: 10px; align-items: center; font-size: 12.5px; }
+.sat-hw-l { color: var(--muted); font-family: var(--fm); }
+.sat-hw-b { height: 16px; background: var(--mute-bg); border-radius: 3px; overflow: hidden; }
+.sat-hw-b i { display: block; height: 100%; border-radius: 3px; }
+.sat-hw-r b { text-align: right; font-family: var(--fm); } .sat-hw-r small { color: var(--dim); text-align: right; font-family: var(--fm); }
+.sat-nota { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--muted); margin: 4px 0 0; line-height: 1.4; }
+.sat-nota i { width: 10px; height: 10px; border-radius: 2px; flex: none; margin-top: 3px; }
+.sat-lim { stroke: #C2363B; stroke-width: 1.2; stroke-dasharray: 5 4; }
+.sat-lim-t { fill: #C2363B; font-size: 10.5px; font-weight: 600; }
+.sat-col { fill: none; stroke: #D08A00; stroke-width: 1.5; stroke-dasharray: 2 3; opacity: .85; }
+.sat-leg { margin-top: 6px; font-size: 11.5px; }
+.sat-fx { width: 100%; font-size: 12.5px; }
+.sat-fx th { text-align: left; color: var(--muted); font-weight: 500; font-size: 11.5px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.sat-fx td { padding: 7px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.sat-fx td small { display: block; color: var(--dim); font-size: 10.5px; }
+.sat-mini { display: inline-block; width: 46px; height: 6px; border-radius: 3px; background: var(--mute-bg); margin-right: 6px; vertical-align: middle; overflow: hidden; }
+.sat-mini i { display: block; height: 100%; background: var(--v-seq); }
+.sat-bad { color: #C2363B !important; font-weight: 600; } .sat-warn { color: #B26A00 !important; font-weight: 600; }
+.sat-pt { opacity: .55; } .sat-pt.f1 { fill: #9FB0C3; } .sat-pt.f2 { fill: #4B6585; } .sat-pt.f3 { fill: #2C405C; } .sat-pt.f4 { fill: #1B2B40; }
+.sat-quedas { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow: auto; }
+.sat-quedas > div { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 7px 10px; border-radius: 4px; background: var(--bad-bg); font-size: 12.5px; }
+.sat-quedas s { color: var(--muted); } .sat-quedas em { font-style: normal; font-weight: 700; color: #C2363B; }
+.sat-quedas small { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; }
+.sat-quedas-v { display: flex; gap: 8px; align-items: center; color: var(--ok); font-size: 13px; padding: 20px 0; }
+.sat-quedas-v .i { width: 18px; height: 18px; }
+.sat-calor { display: grid; grid-template-columns: 36px repeat(24, 1fr); gap: 2px; font-size: 10.5px; color: var(--dim); }
+.sat-calor small { text-align: center; } .sat-calor small:nth-child(25n+26) { text-align: left; }
+.sat-calor i { height: 18px; border-radius: 2px; background: var(--v-seq); }
+.sat-reg { max-height: 380px; overflow: auto; }
+.sat-reg table { width: 100%; font-size: 12.5px; }
+.sat-reg th { position: sticky; top: 0; background: var(--panel); text-align: left; color: var(--muted); font-weight: 500; font-size: 11.5px; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.sat-reg td { padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+@media (max-width: 1300px) { .sat-agora { grid-template-columns: auto 1fr repeat(3, minmax(0, 1fr)); } .sat-agora > div:nth-child(n+6) { display: none; } }
+.ms-sat { display: grid; grid-template-columns: auto repeat(3, 1fr); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 12px; overflow: hidden; }
+.ms-sat > div { padding: 9px 10px; display: flex; flex-direction: column; gap: 1px; border-right: 1px solid var(--line); min-width: 0; }
+.ms-sat > div:last-child { border-right: 0; }
+.ms-sat small { font-size: 10.5px; color: var(--muted); }
+.ms-sat b { font-size: 18px; font-family: var(--fm); }
+.ms-sat span { font-size: 10.5px; color: var(--dim); }
+.ms-sat .sat-ns { min-width: 74px; } .ms-sat .sat-ns b { font-size: 26px; }
+.ms-sat .sat-ns small { font-size: 9.5px; white-space: normal; text-align: center; line-height: 1.15; }
+.ms-sat .sat-ns { min-width: 64px; }
+/* Ao Vivo: tipo da câmera e miniatura da câmera SAT */
+.thumb .n { display: inline-flex; align-items: center; gap: 6px; }
+.tp { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; padding: 1px 5px; border-radius: 3px; background: rgba(255,255,255,.18); color: #fff; }
+.tp-an { background: #B26A00; } .tp-lpr { background: #0F7BE0; } .tp-sat { background: #0D9488; }
+.chip.tp { font-size: 11px; padding: 3px 7px; }
+.thumb-sat { background: linear-gradient(135deg, #12202b, #0d2a2a); display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; padding: 0 12px 18px; color: #fff; }
+.ts-ns { width: 40px; height: 40px; border-radius: 6px; display: grid; place-items: center; font: 700 22px/1 var(--fm); color: #fff; background: var(--ns); }
+.ts-k { font-size: 11px; color: #c9d4dd; line-height: 1.45; }
+.ts-k b { color: #fff; font-family: var(--fm); font-size: 13px; }
+.ov .chip.tp-an { background: #B26A00; } .ov .chip.tp-lpr { background: #0F7BE0; } .ov .chip.tp-sat { background: #0D9488; }

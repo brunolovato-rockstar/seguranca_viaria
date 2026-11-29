@@ -23,5 +23,6 @@ export const config = {
   mapboxToken: process.env.MAPBOX_TOKEN || '',
   // 0 = não grava leituras de placa (ANPR): nem registro, nem fotos, nem o texto bruto. Infrações continuam normais.
   salvarAnpr: process.env.SALVAR_ANPR !== '0',
+  satRetencaoDias: Math.max(1, Number(process.env.SAT_RETENCAO_DIAS || 7)), // veículos SAT individuais (os agregados de 5 min ficam)
   mapboxStyle: process.env.MAPBOX_STYLE || '',
 };

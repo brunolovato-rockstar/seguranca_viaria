@@ -39,6 +39,9 @@ const addEnum = async (tabela, coluna, valor, def) => {
 };
 await addEnum('cameras', 'acesso', 'itscam_rest', "ENUM('http_api','sdk','itsapi_push','itscam_rest') NOT NULL DEFAULT 'http_api'");
 await addCol('cameras', 'chave_envio', 'VARCHAR(40) NULL UNIQUE');
+await addEnum('cameras', 'acesso', 'itscam_sat', "ENUM('http_api','sdk','itsapi_push','itscam_rest','itscam_sat') NOT NULL DEFAULT 'http_api'");
+await addCol('cameras', 'limite_kmh', 'INT UNSIGNED NULL');
+await addCol('cameras', 'zona_m', 'DECIMAL(4,1) NULL');
 await addEnum('eventos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','itscam') NOT NULL");
 await addEnum('eventos_brutos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','itscam') NOT NULL");
 await addCol('analiticos', 'execucao', "ENUM('camera','servidor') NOT NULL DEFAULT 'camera'");

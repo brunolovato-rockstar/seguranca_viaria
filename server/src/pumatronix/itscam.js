@@ -9,6 +9,9 @@ import { q, one } from '../db.js';
 import { ingest } from '../services/ingest.js';
 import { tipoPt, corPt } from '../dahua/normalize.js';
 import { marcarRecebido } from '../services/cameraManager.js';
+import { ingestSat } from '../services/sat.js';
+
+const amostraSat = new Map(); // guarda 1 envio SAT por minuto em Diagnóstico (para conferir os campos)
 
 export const itscamRouter = express.Router();
 itscamRouter.use(express.json({ limit: '60mb' }));
@@ -101,6 +104,17 @@ async function receber(req, res) {
     return res.status(404).json({ ok: false, erro: 'Chave não encontrada' });
   }
   if (!cam.ativo) return res.json({ ok: true, ignorado: 'câmera desativada' });
+  if (cam.acesso === 'itscam_sat') { // modo SAT: estatística por veículo, sem placa nem foto
+    if (body.cameraSerial && !cam.serial) await q('UPDATE cameras SET serial=?, modelo=COALESCE(modelo, ?) WHERE id=?', [String(body.cameraSerial).slice(0, 80), 'ITSCAM SAT', cam.id]);
+    const r = await ingestSat(cam, body);
+    marcarRecebido(cam.id);
+    if (Date.now() - (amostraSat.get(cam.id) || 0) > 60000) {
+      amostraSat.set(cam.id, Date.now());
+      await q("INSERT INTO eventos_brutos (camera_id, origem, codigo, payload, erro) VALUES (?, 'itscam', 'SAT', ?, ?)",
+        [cam.id, resumo.slice(0, 60000), r.recebidos ? null : 'Envio sem veículos SAT (confira o corpo na câmera)']);
+    }
+    return res.json({ ok: true, veiculos: r.recebidos, novos: r.novos });
+  }
   // série/modelo da câmera: preenche no primeiro envio
   if (body.equipmentId && !cam.serial) await q('UPDATE cameras SET serial=?, modelo=COALESCE(modelo, ?) WHERE id=?', [String(body.equipmentId).slice(0, 80), 'ITSCAM', cam.id]);
   const leituras = fromItscam(body);

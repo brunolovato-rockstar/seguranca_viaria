@@ -12,6 +12,8 @@ import { miscRouter } from './routes/misc.js';
 import { dashboardRouter } from './routes/dashboard.js';
 import { sistemaRouter } from './routes/sistema.js';
 import { trechosRouter } from './routes/trechos.js';
+import { satRouter } from './routes/sat.js';
+import { iniciarLimpezaSat } from './services/sat.js';
 import { iniciarLimpeza } from './services/velocidadeMedia.js';
 import { itsapiRouter } from './dahua/itsapi.js';
 import { itscamRouter } from './pumatronix/itscam.js';
@@ -39,6 +41,7 @@ app.use('/api/eventos', requireAuth, eventosRouter);
 app.use('/api/dashboard', requireAuth, dashboardRouter);
 app.use('/api/sistema', requireAuth, sistemaRouter);
 app.use('/api/trechos', requireAuth, trechosRouter);
+app.use('/api/sat', requireAuth, satRouter);
 app.use('/api', requireAuth, miscRouter);
 app.use('/media', requireAuth, express.static(config.storageDir, { maxAge: '7d' }));
 
@@ -69,6 +72,7 @@ server.listen(config.port, async () => {
     await loadCatalog(true);
     await startAll();
     iniciarLimpeza();
+    iniciarLimpezaSat();
   } catch (e) {
     console.error('  Banco indisponível:', e.message, '\n  Rode "npm run db:init" e confira o .env');
   }

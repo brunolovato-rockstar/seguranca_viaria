@@ -19,7 +19,7 @@ const PRESETS = [['hoje', 'Hoje', () => [hoje(), hoje()]], ['ontem', 'Ontem', ()
   ['7', '7 dias', () => [menos(6), hoje()]], ['30', '30 dias', () => [menos(29), hoje()]]];
 
 /** Largura real do container (os gráficos desenham em pixels, texto nítido). */
-function useWidth() {
+export function useWidth() {
   const ref = useRef(null);
   const [w, setW] = useState(600);
   useEffect(() => {
@@ -32,7 +32,7 @@ function useWidth() {
 }
 
 /** Dica flutuante compartilhada pelos gráficos de um cartão. */
-function useTip() {
+export function useTip() {
   const [tip, setTip] = useState(null);
   const show = (e, content) => {
     const box = e.currentTarget.closest('.db-card').getBoundingClientRect();
@@ -44,7 +44,7 @@ function useTip() {
   return [show, () => setTip(null), el];
 }
 
-function Card({ title, sub, right, children, table, className = '' }) {
+export function Card({ title, sub, right, children, table, className = '' }) {
   const [tab, setTab] = useState(false);
   return (
     <section className={`panel db-card ${className}`}>
@@ -66,7 +66,7 @@ function Delta({ v, ant }) {
   return <span className="db-delta">{p > 0 ? '▲' : p < 0 ? '▼' : '='} {Math.abs(p)}% <span className="muted">vs período anterior ({fmtN(ant)})</span></span>;
 }
 
-function Kpi({ label, value, sub, onClick, bar }) {
+export function Kpi({ label, value, sub, onClick, bar }) {
   const T = onClick ? 'button' : 'div';
   return (
     <T className={`panel db-kpi ${onClick ? 'lk' : ''}`} onClick={onClick}>
@@ -79,7 +79,7 @@ function Kpi({ label, value, sub, onClick, bar }) {
 }
 
 /** Eixo Y "bonito": 0 .. máximo arredondado, 4 divisões. */
-function ticks(max) {
+export function ticks(max) {
   if (max <= 0) return [0, 1];
   const raw = max / 4;
   const mag = 10 ** Math.floor(Math.log10(raw));

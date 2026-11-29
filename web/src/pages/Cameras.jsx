@@ -10,7 +10,7 @@ const FINS = [
   { k: 'ocr', n: 'Leitura de placa', ans: ['anpr', 'velocidade'] },
   { k: 'custom', n: 'Personalizada', ans: null },
 ];
-const finName = (k) => FINS.find((f) => f.k === k)?.n || 'Personalizada';
+const finName = (k, acesso) => (acesso === 'itscam_sat' ? 'Análise de tráfego (SAT)' : FINS.find((f) => f.k === k)?.n || 'Personalizada');
 const ESTADO = { online: 'st-ok', conectando: 'st-warn', erro: 'st-bad', 'aguardando envio': 'st-warn', 'sem envios recentes': 'st-warn' };
 const NOVA = { nome: '', url_base: 'http://localhost:63519', usuario: 'admin', senha: '', acesso: 'http_api', modo_eventos: 'attachFileProc', canal: 1, faixas: 2, finalidade: 'custom', analiticos: [], rodovia: 'BR-376', km: '', pista: '', latitude: '', longitude: '', ativo: 1 };
 
@@ -43,13 +43,13 @@ export default function Cameras() {
               return (
                 <tr key={c.id}>
                   <td className="mono">{c.codigo}</td>
-                  <td>{c.nome}<br /><small className="muted">{finName(c.finalidade)}</small></td>
-                  <td className="mono" style={{ fontSize: 12.5 }}>{c.acesso === 'itscam_rest'
+                  <td>{c.nome}<br /><small className="muted">{finName(c.finalidade, c.acesso)}</small></td>
+                  <td className="mono" style={{ fontSize: 12.5 }}>{c.acesso === 'itscam_rest' || c.acesso === 'itscam_sat'
                     ? <>recebe em /itscam/{(c.chave_envio || '').slice(0, 6)}…<br /><small className="muted">a câmera envia</small></>
                     : <>{c.url_base}<br /><small className="muted">{c.usuario}{c.tem_senha ? ' · senha salva' : ' · sem senha'}</small></>}</td>
-                  <td><span className="badge st-mute">{c.acesso === 'itscam_rest' ? 'ITSCAM · Cliente REST' : c.acesso === 'http_api' ? (c.modo_eventos === 'desligado' ? 'Servidor conecta · só ao vivo' : 'Servidor conecta') : c.acesso === 'itsapi_push' ? 'Câmera envia (push)' : 'SDK'}</span></td>
+                  <td><span className="badge st-mute">{c.acesso === 'itscam_sat' ? 'ITSCAM · SAT' : c.acesso === 'itscam_rest' ? 'ITSCAM · Cliente REST' : c.acesso === 'http_api' ? (c.modo_eventos === 'desligado' ? 'Servidor conecta · só ao vivo' : 'Servidor conecta') : c.acesso === 'itsapi_push' ? 'Câmera envia (push)' : 'SDK'}</span></td>
                   <td>{c.modelo || '—'}<br /><small className="muted mono">{c.serial || ''}</small></td>
-                  <td style={{ whiteSpace: 'normal' }}><div className="chips">{c.analiticos.length ? c.analiticos.map((k) => { const a = ans.find((x) => x.chave === k); const g = groupOf(a?.grupo); return <span key={k} className="anb" style={{ color: g.c, background: g.bg }}><Icon n={AN_ICON[k]} />{a?.nome || k}</span>; }) : <small className="muted">Todos os recebidos</small>}</div></td>
+                  <td style={{ whiteSpace: 'normal' }}>{c.acesso === 'itscam_sat' ? <span className="anb an-veic"><Icon n="traffic" />{c.faixas} faixa{c.faixas > 1 ? 's' : ''}{c.limite_kmh ? ` · limite ${c.limite_kmh}` : ''}</span> : <div className="chips">{c.analiticos.length ? c.analiticos.map((k) => { const a = ans.find((x) => x.chave === k); const g = groupOf(a?.grupo); return <span key={k} className="anb" style={{ color: g.c, background: g.bg }}><Icon n={AN_ICON[k]} />{a?.nome || k}</span>; }) : <small className="muted">Todos os recebidos</small>}</div>}</td>
                   <td><span className={`badge ${ESTADO[s.estado] || 'st-mute'}`}>{s.estado || '—'}</span><br /><small className="muted">{s.ultimoEvento ? `último ${ago(s.ultimoEvento)}` : s.erro || ''}</small></td>
                   <td>{admin && <button className="btn sm" onClick={() => setForm({ ...NOVA, ...c, senha: '', km: c.km ?? '', latitude: c.latitude ?? '', longitude: c.longitude ?? '' })}>Editar</button>}</td>
                 </tr>
@@ -84,12 +84,13 @@ function CameraForm({ init, ans, onClose, onSaved }) {
       setTeste({ estado: 'ok', info: r.info });
     } catch (e) { setTeste({ estado: 'erro', erro: e.message }); }
   };
-  const itscam = c.acesso === 'itscam_rest';
+  const itscam = c.acesso === 'itscam_rest' || c.acesso === 'itscam_sat';
+  const sat = c.acesso === 'itscam_sat';
   const salvar = async () => {
     if (!c.nome || (!itscam && !c.url_base)) { toast(itscam ? 'Informe o nome.' : 'Informe nome e URL.', 'bad'); return; }
     setBusy(true);
     try {
-      const body = itscam ? { ...c, finalidade: 'ocr', analiticos: c.analiticos.length ? c.analiticos : ['anpr'] } : c;
+      const body = sat ? { ...c, finalidade: 'via', analiticos: [] } : itscam ? { ...c, finalidade: 'ocr', analiticos: c.analiticos.length ? c.analiticos : ['anpr'] } : c;
       const r = await api(c.id ? `/cameras/${c.id}` : '/cameras', { method: c.id ? 'PUT' : 'POST', body });
       if (itscam && (!c.id || c.nova_chave)) { // mostra a URL para configurar na câmera antes de fechar
         setC({ ...c, id: c.id || r.id, codigo: c.codigo || r.codigo, chave_envio: r.chave_envio, nova_chave: false });
@@ -113,13 +114,21 @@ function CameraForm({ init, ans, onClose, onSaved }) {
         <div className="form">
           <div className="f full"><label>Tipo de câmera</label>
             <div className="tipo-cam">
-              <button type="button" className={!itscam ? 'on' : ''} disabled={!!c.id && itscam} onClick={() => setC({ ...c, acesso: c.acesso === 'itscam_rest' ? 'http_api' : c.acesso })}>
+              <button type="button" className={!itscam ? 'on' : ''} disabled={!!c.id && itscam} onClick={() => setC({ ...c, acesso: itscam ? 'http_api' : c.acesso })}>
                 <Icon n="camera" /><span><b>Câmera de infrações</b><small>Analíticos na própria câmera · o servidor conecta nela</small></span></button>
-              <button type="button" className={itscam ? 'on' : ''} disabled={!!c.id && !itscam} onClick={() => setC({ ...c, acesso: 'itscam_rest', finalidade: 'ocr', analiticos: ['anpr'] })}>
+              <button type="button" className={c.acesso === 'itscam_rest' ? 'on' : ''} disabled={!!c.id && c.acesso !== 'itscam_rest'} onClick={() => setC({ ...c, acesso: 'itscam_rest', finalidade: 'ocr', analiticos: ['anpr'] })}>
                 <Icon n="plate" /><span><b>Pumatronix ITSCAM · LPR</b><small>Leitura de placas · a câmera envia (Cliente REST API)</small></span></button>
+              <button type="button" className={c.acesso === 'itscam_sat' ? 'on' : ''} disabled={!!c.id && c.acesso !== 'itscam_sat'} onClick={() => setC({ ...c, acesso: 'itscam_sat', finalidade: 'via', analiticos: [], limite_kmh: c.limite_kmh ?? 80, zona_m: c.zona_m ?? 4.5 })}>
+                <Icon n="traffic" /><span><b>Pumatronix ITSCAM · SAT</b><small>Análise de tráfego · estatística por veículo, sem placa</small></span></button>
             </div>
           </div>
           <div className="f full"><label>Nome / local</label><input value={c.nome} onChange={set('nome')} placeholder="km 611 · Pista Norte" /></div>
+          {sat && <>
+            <div className="f"><label>Nº de faixas</label><input type="number" min="1" max="8" value={c.faixas} onChange={set('faixas')} /><span className="hint">faixa 1 = a mais à direita no sentido do tráfego</span></div>
+            <div className="f"><label>Sentido</label><select value={c.pista || ''} onChange={set('pista')}><option value="">—</option><option value="N">Norte</option><option value="S">Sul</option><option value="L">Leste</option><option value="O">Oeste</option></select></div>
+            <div className="f"><label>Limite da via no ponto (km/h)</label><input className="mono" type="number" value={c.limite_kmh ?? ''} onChange={set('limite_kmh')} placeholder="80" /><span className="hint">para o % acima do limite</span></div>
+            <div className="f"><label>Zona de detecção (m)</label><input className="mono" type="number" step="0.1" value={c.zona_m ?? ''} onChange={set('zona_m')} placeholder="4.5" /><span className="hint">comprimento do laço virtual · usado na ocupação</span></div>
+          </>}
           {itscam ? <ItscamConfig c={c} setC={setC} /> : (<>
           <div className="f full"><label>URL da câmera</label><input className="mono" value={c.url_base} onChange={set('url_base')} placeholder="http://localhost:63519" /><span className="hint">Para o túnel: http://localhost:63519 (porta 80 da câmera). Na rede: http://IP-da-câmera</span></div>
           <div className="f"><label>Usuário</label><input value={c.usuario} onChange={set('usuario')} autoComplete="off" name="cam-usuario" /></div>
@@ -172,7 +181,15 @@ const CORPO_ITSCAM = `{
 }`;
 
 /** Passo a passo para configurar a ITSCAM (Equipamento > Servidores > Cliente REST API). */
+// Mesmo preset SAT do ITSCAMPRO + o bloco "sat" inteiro (traz headway/gap do LightTrack v2, quando houver)
+const CORPO_SAT = `{
+  "id": {{registerId}},
+  "cameraSerial": "{{equipmentId}}",
+  "vehicles": $jq({{recognitionList}} | map(select(.vehicleInfo.sat)) | unique_by(.vehicleInfo.sat) | map(.vehicleInfo as $v | {lane: (.lane | tonumber), vehicleType: ($v.vehicleType as $t | {unknown: 0, car: 1, motorcycle: 2, truck: 3, bus: 4, pickup: 5, suv: 6, van: 7, tow: 8} | .[$t] // ($t | tonumber) // 0), speed: $v.sat.speed_kmh, length: $v.sat.length_m, vehicleTypeProbability: $v.vehicleTypeProbability, eventTime: $v.sat.event_time, sat: $v.sat}) | sort_by(.eventTime))
+}`;
+
 function ItscamConfig({ c, setC }) {
+  const sat = c.acesso === 'itscam_sat';
   const { toast } = useApp();
   const host = window.location.host;
   const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname);
@@ -193,17 +210,19 @@ function ItscamConfig({ c, setC }) {
           <Linha k="URL · caminho" v={caminho} mono copy={caminho} />
           <Linha k="Query e Header" v="nenhum" />
           <Linha k="Variante / tipo do corpo" v="Singlepart · JSON" />
-          <div className="itc-l alto"><span>Dados do corpo</span><pre className="itc-pre">{CORPO_ITSCAM}</pre><button type="button" className="btn sm" onClick={() => copiar(CORPO_ITSCAM)}>Copiar</button></div>
-          <Linha k="Qualidade / resolução do JPEG" v="85 % · Original (ou 1280 px para economizar rede)" />
+          <div className="itc-l alto"><span>Dados do corpo{sat && <><br /><small className="muted">preset SAT + "sat: $v.sat"</small></>}</span><pre className="itc-pre">{sat ? CORPO_SAT : CORPO_ITSCAM}</pre><button type="button" className="btn sm" onClick={() => copiar(sat ? CORPO_SAT : CORPO_ITSCAM)}>Copiar</button></div>
+          {!sat && <Linha k="Qualidade / resolução do JPEG" v="85 % · Original (ou 1280 px para economizar rede)" />}
           <Linha k="Timeout · Retentativas" v="10 s · 2" />
-          <Linha k="Enviar capturas sem placa" v="Desligado" />
+          {sat ? <Linha k="Manter conexão ativa" v="Ligado (um veículo por requisição)" /> : <Linha k="Enviar capturas sem placa" v="Desligado" />}
           <Linha k="Persistência" v="Ligado (reenvia o que falhar se a rede cair)" />
           <div className="itc-foot">
             {local && <span className="itc-warn">Você está acessando o sistema por um endereço local. A câmera precisa do endereço público do servidor (ex.: o IP da AWS).</span>}
             <a href={caminho} target="_blank" rel="noreferrer">Testar a URL no navegador</a>
             {c.id && <button type="button" className="btn sm" onClick={() => setC({ ...c, nova_chave: true })} disabled={c.nova_chave}>{c.nova_chave ? 'Nova chave ao salvar' : 'Gerar nova chave'}</button>}
           </div>
-          <p className="muted itc-p">O corpo acima é o modelo padrão da câmera. A série (MAC) é preenchida sozinha no primeiro envio. Cada placa lida vira uma passagem (LPR) e entra na velocidade média.</p>
+          {sat
+            ? <p className="muted itc-p">Use a aba <b>Cliente REST API 2</b> se a 1 já envia para o ITSCAMPRO: as duas recebem o mesmo dado. O corpo é o preset SAT com o bloco <span className="mono">sat</span> inteiro: se a câmera mandar headway e gap (LightTrack v2), o sistema usa os dela; senão calcula. Cada veículo aparece em Tráfego (SAT).</p>
+            : <p className="muted itc-p">O corpo acima é o modelo padrão da câmera. A série (MAC) é preenchida sozinha no primeiro envio. Cada placa lida vira uma passagem (LPR) e entra na velocidade média.</p>}
         </>
       )}
     </div>

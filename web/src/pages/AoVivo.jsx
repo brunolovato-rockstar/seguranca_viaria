@@ -1,6 +1,7 @@
 // Ao Vivo pela API da câmera: snapshots em sequência (padrão) ou MJPEG, e detecções chegando ao lado.
 // (Vídeo RTSP → WebRTC fica para a fase 3, quando a porta 554 estiver acessível.)
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, getToken, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
 import { AN_ICON, AnBadge, Head, Icon, Plate, fmtT, groupOf } from '../ui.jsx';
@@ -115,7 +116,13 @@ function FiltroAnaliticos({ ans, hidden, setHidden, onGravar, admin, onClose }) 
   );
 }
 
+/** Tipo da câmera para mostrar na tela (sem marca de fabricante). */
+export const tipoCam = (c) => (c?.acesso === 'itscam_sat' ? { k: 'sat', n: 'SAT' } : c?.acesso === 'itscam_rest' ? { k: 'lpr', n: 'LPR' } : { k: 'an', n: 'Analíticos' });
+const NS_COR = { A: '#1F8A4C', B: '#4C9A2A', C: '#B8A100', D: '#D08A00', E: '#D9622B', F: '#C2363B' };
+
 export default function AoVivo() {
+  const nav = useNavigate();
+  const [satCams, setSatCams] = useState([]); // câmeras SAT: sem imagem, viram um quadro de números
   const [cams, setCams] = useState([]);
   const [status, setStatus] = useState({});
   const [sel, setSel] = useState(() => Number(localStorage.getItem('sv_cam')) || null);
@@ -152,9 +159,11 @@ export default function AoVivo() {
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
   useEffect(() => {
     Promise.all([api('/cameras'), api('/cameras/status')]).then(([c, s]) => {
-      setCams(c.filter((x) => x.ativo));
+      const comImagem = c.filter((x) => x.ativo && x.acesso !== 'itscam_sat'); // câmera SAT não tem imagem: fica na tela Tráfego
+      setSatCams(c.filter((x) => x.ativo && x.acesso === 'itscam_sat'));
+      setCams(comImagem);
       setStatus(s);
-      setSel((cur) => (c.find((x) => x.id === cur) ? cur : c[0]?.id || null));
+      setSel((cur) => (comImagem.find((x) => x.id === cur) ? cur : comImagem[0]?.id || null));
     });
     const onEv = (e) => {
       setAns((l) => l.map((a) => (a.chave === e.detail.evento.chave ? { ...a, hoje: (a.hoje || 0) + 1 } : a)));
@@ -205,20 +214,22 @@ export default function AoVivo() {
           <div className="viewer">
             <div className="video">
               {modo === 'video' ? <LiveVideo cam={cam} /> : <LiveImage cam={cam} modo={modo} fps={fps} />}
-              <div className="ov tl"><span className={`live-dot ${st?.estado === 'online' ? '' : 'off'}`}><i />AO VIVO</span><span className="chip">{cam?.codigo} · {cam?.nome}</span></div>
+              <div className="ov tl"><span className={`live-dot ${st?.estado === 'online' ? '' : 'off'}`}><i />AO VIVO</span><span className="chip">{cam?.codigo} · {cam?.nome}</span>{cam && <span className={`chip tp tp-${tipoCam(cam).k}`}>{tipoCam(cam).n}</span>}</div>
               <div className="ov tr"><span className="chip mono">{now.toLocaleString('pt-BR').replace(',', '')}</span></div>
               <div className="ov br"><span className="chip">Eventos: {st?.estado || '—'}{st?.erro ? ` · ${st.erro}` : ''}</span></div>
             </div>
             <div className="thumbs">
               {cams.map((c) => {
                 const s = status[c.id]?.estado;
+                const tp = tipoCam(c);
                 return (
                   <button key={c.id} className={`thumb ${c.id === sel ? 'on' : ''}`} onClick={() => setSel(c.id)} title={`${c.nome} · eventos: ${s || '—'}`}
                     style={{ backgroundImage: `url(${media(`/api/cameras/${c.id}/snapshot`)}&th=${Math.floor(Date.now() / 30000)})` }}>
-                    <span className={`s ${s === 'online' ? '' : s === 'conectando' ? 'warn' : 'bad'}`} /><span className="n">{c.codigo}</span>
+                    <span className={`s ${s === 'online' ? '' : s === 'conectando' ? 'warn' : 'bad'}`} /><span className="n">{c.codigo}<i className={`tp tp-${tp.k}`}>{tp.n}</i></span>
                   </button>
                 );
               })}
+              {satCams.map((c) => <SatThumb key={c.id} c={c} st={status[c.id]?.estado} onClick={() => { localStorage.setItem('sv_sat_cam', c.id); nav('/trafego'); }} />)}
             </div>
           </div>
           <div className="panel feed">
@@ -250,5 +261,24 @@ export default function AoVivo() {
       {open && <EventModal id={open} ids={visivel.map((x) => x.id)} onClose={() => setOpen(null)}
         onChange={(ev) => setFeed((f) => f.map((x) => (x.id === ev.id ? ev : x)))} />}
     </>
+  );
+}
+
+/** Miniatura da câmera SAT: não tem imagem, mostra o tráfego agora e abre a tela Tráfego. */
+function SatThumb({ c, st, onClick }) {
+  const [a, setA] = useState(null);
+  useEffect(() => {
+    const busca = () => api('/sat/cameras').then((r) => setA(r.cameras.find((x) => x.id === c.id)?.agora || null)).catch(() => {});
+    busca();
+    const iv = setInterval(busca, 30000);
+    return () => clearInterval(iv);
+  }, [c.id]);
+  return (
+    <button className="thumb thumb-sat" onClick={onClick} title={`${c.nome} · abrir Tráfego (SAT)`}>
+      <span className={`s ${st === 'online' ? '' : st === 'aguardando envio' || st === 'sem envios recentes' ? 'warn' : 'bad'}`} />
+      <span className="ts-ns" style={{ '--ns': NS_COR[a?.nivel] || '#6D757E' }}>{a?.nivel || '—'}</span>
+      <span className="ts-k"><b>{a ? a.fluxo_h.toLocaleString('pt-BR') : '—'}</b> veíc./h<br /><b>{a?.vel ?? '—'}</b> km/h{a?.colados2 != null && <> · {a.colados2}% colados</>}</span>
+      <span className="n">{c.codigo}<i className="tp tp-sat">SAT</i></span>
+    </button>
   );
 }

@@ -59,6 +59,14 @@ export function avaliar(analiticos, ctx) {
   }
 }
 
+/** Ocorrência de um analítico em laboratório calculado sobre dados que não são foto (ex.: SAT). */
+export function contarOcorrencia(chave, n = 1) {
+  zeraSeVirouODia();
+  const c = cont.get(chave) || { elegiveis: 0, ultimo: null, analisadas: 0, detectadas: 0 };
+  c.elegiveis += n; c.ultimo = new Date().toISOString();
+  cont.set(chave, c);
+}
+
 /** Contadores do dia, para a tela Analíticos. */
 export function contadores() {
   zeraSeVirouODia();

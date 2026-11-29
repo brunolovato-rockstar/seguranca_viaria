@@ -31,6 +31,15 @@ INSERT INTO analiticos (chave, nome, grupo, descricao, infracao, destaque, ativo
  ('cacamba',       'Pessoas na caçamba',         'cond', 'Passageiros no compartimento de carga (CTB art. 230, II). Por enquanto só separa as caminhonetes; nenhum algoritmo previsto.', 1, 0, 0, 1, 'servidor',
    '{"veiculos":["Caminhonete"]}')
 ON DUPLICATE KEY UPDATE nome=VALUES(nome), grupo=VALUES(grupo), descricao=VALUES(descricao), infracao=VALUES(infracao),
+  laboratorio=VALUES(laboratorio), execucao=VALUES(execucao), gatilho=VALUES(gatilho);
+
+-- EM LABORATÓRIO, a partir dos dados SAT (sem foto, só estatística por enquanto)
+INSERT INTO analiticos (chave, nome, grupo, descricao, infracao, destaque, ativo, laboratorio, execucao, gatilho) VALUES
+ ('distancia_seg', 'Não guardar distância de segurança', 'circ', 'Headway abaixo de 1 s a 60 km/h ou mais (CTB art. 192). Calculado sobre os dados SAT.', 1, 0, 0, 1, 'servidor',
+   '{"sat":"headway < 1 s com velocidade ≥ 60 km/h"}'),
+ ('faixa_direita', 'Pesado fora da faixa da direita', 'circ', 'Caminhão ou ônibus na faixa mais à esquerda (CTB art. 185, II). Calculado sobre os dados SAT.', 1, 0, 0, 1, 'servidor',
+   '{"sat":"caminhão, ônibus ou reboque na faixa mais à esquerda"}')
+ON DUPLICATE KEY UPDATE nome=VALUES(nome), grupo=VALUES(grupo), descricao=VALUES(descricao), infracao=VALUES(infracao),
   laboratorio=VALUES(laboratorio), execucao=VALUES(execucao), gatilho=VALUES(gatilho);  -- "ativo" (Habilitado) nasce Não e depois é a tela que manda
 
 -- Códigos do HTTP API (eventManager / snapManager) e do ITSAPI (ViolationType).

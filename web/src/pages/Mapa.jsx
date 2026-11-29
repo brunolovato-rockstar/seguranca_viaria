@@ -93,6 +93,7 @@ const ESTILOS = {
   cinza: { day: 'mapbox://styles/mapbox/light-v11', night: 'mapbox://styles/mapbox/dark-v11' },
   satelite: { day: 'mapbox://styles/mapbox/satellite-streets-v12', night: 'mapbox://styles/mapbox/satellite-streets-v12' },
 };
+const NS_COR = { A: '#1F8A4C', B: '#4C9A2A', C: '#B8A100', D: '#D08A00', E: '#D9622B', F: '#C2363B' };
 const OK = ['online', 'aguardando push', 'aguardando envio', 'sem envios recentes', 'captura pausada', 'eventos desligados'];
 const estadoDe = (c) => {
   if (!c.ativo) return { k: 'off', t: 'Desativada' };
@@ -145,8 +146,15 @@ function paintMarker(el, c, sel) {
   el.classList.toggle('sel', !!sel);
   el.querySelector('.mk-lb').textContent = c.codigo;
   const n = el.querySelector('.mk-n');
-  n.textContent = c.hoje.total > 999 ? '999+' : String(c.hoje.total || '');
-  n.style.display = c.hoje.total ? '' : 'none';
+  if (c.acesso === 'itscam_sat') { // câmera SAT: mostra o nível de serviço agora
+    n.textContent = c.sat?.nivel || '';
+    n.style.display = c.sat?.nivel ? '' : 'none';
+    n.style.background = NS_COR[c.sat?.nivel] || '';
+    el.querySelector('.mk-pin svg').innerHTML = '<path d="M5 21L9 3M19 21L15 3"/><path d="M12 4v2.5M12 10.5v3M12 17.5v3"/>';
+  } else {
+    n.textContent = c.hoje.total > 999 ? '999+' : String(c.hoje.total || '');
+    n.style.display = c.hoje.total ? '' : 'none';
+  }
   el.title = `${c.codigo} · ${c.nome} — ${st.t}`;
 }
 
@@ -268,6 +276,7 @@ export default function Mapa() {
   const [vmEvs, setVmEvs] = useState([]);
   const popups = useRef([]);
   const pills = useRef(new Map());          // rótulo de velocidade no meio de cada trecho
+  const [sat, setSat] = useState({});       // situação agora das câmeras SAT (por id)
   const [aCam, setACam] = useState(null);   // veículos a caminho de B no trecho escolhido
   const aCamDesde = useRef(Date.now());
   const [verVeic, setVerVeic] = useState(() => lerLS('sv_map_veic', true));
@@ -298,6 +307,7 @@ export default function Mapa() {
 
   const load = useCallback(() => {
     api('/trechos').then(setTrechos).catch(() => {});
+    api('/sat/cameras').then((r) => setSat(Object.fromEntries(r.cameras.map((c) => [c.id, c.agora])))).catch(() => {});
     return api('/mapa').then(setDados).catch((e) => setErro(e.message));
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -477,10 +487,10 @@ export default function Mapa() {
         marks.current.set(c.id, mk);
       }
       mk.setLngLat([c.longitude, c.latitude]);
-      paintMarker(mk.getElement(), c, c.id === sel);
+      paintMarker(mk.getElement(), { ...c, sat: sat[c.id] }, c.id === sel);
     }
     for (const [id, mk] of marks.current) if (!vivos.has(id)) { mk.remove(); marks.current.delete(id); }
-  }, [noMapa, sel]);
+  }, [noMapa, sel, sat]);
 
   // pulso no marcador quando chega detecção
   useEffect(() => {
@@ -647,6 +657,18 @@ export default function Mapa() {
                     ? <small className="mono muted">{atual.latitude.toFixed(6)}, {atual.longitude.toFixed(6)}</small>
                     : <small className="ms-warn">Sem latitude/longitude — informe em Câmeras para aparecer no mapa.</small>}
                 </div>
+                {atual.acesso === 'itscam_sat' ? (
+                  <>
+                    <div className="ms-sat">
+                      <div className="sat-ns" style={{ '--ns': NS_COR[sat[atual.id]?.nivel] || 'var(--dim)' }}><b>{sat[atual.id]?.nivel || '—'}</b><small>nível de serviço</small></div>
+                      <div><small>Fluxo agora</small><b>{sat[atual.id] ? sat[atual.id].fluxo_h.toLocaleString('pt-BR') : '—'}</b><span>veíc./h</span></div>
+                      <div><small>Velocidade</small><b>{sat[atual.id]?.vel ?? '—'}</b><span>km/h</span></div>
+                      <div><small>Colados</small><b>{sat[atual.id]?.colados2 != null ? `${sat[atual.id].colados2}%` : '—'}</b><span>&lt; 2 s</span></div>
+                    </div>
+                    <div className="ms-actions"><button className="btn pri" onClick={() => { localStorage.setItem('sv_sat_cam', atual.id); nav('/trafego'); }}><Icon n="traffic" />Abrir Tráfego (SAT)</button></div>
+                    <p className="muted ms-p">Câmera SAT: estatística por veículo (faixa, classe, velocidade, comprimento, headway e gap), sem placa nem imagem. Últimos 15 min.</p>
+                  </>
+                ) : (<>
                 <div className="ms-kpis">
                   <div><small>Detecções hoje</small><b>{atual.hoje.total}</b></div>
                   <div><small>Aguardando validação</small><b>{atual.hoje.aguardando}</b></div>
@@ -677,6 +699,7 @@ export default function Mapa() {
                   ))}
                   {!ultimos.length && <p className="muted ms-p">Sem registros.</p>}
                 </div>
+                </>)}
               </div>
             </>
           )}

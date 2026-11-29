@@ -108,7 +108,7 @@ export async function startCamera(id) {
       .then(() => console.log(`[${cam.codigo}] vídeo registrado no go2rtc`))
       .catch((e) => console.warn(`[${cam.codigo}] go2rtc indisponível (${e.message}) — vídeo RTSP desligado, snapshot continua`));
   }
-  if (cam.acesso === 'itscam_rest') { enviaSozinha.add(id); setStatus(id, { estado: 'aguardando envio', erro: null }); return; }
+  if (cam.acesso === 'itscam_rest' || cam.acesso === 'itscam_sat') { enviaSozinha.add(id); setStatus(id, { estado: 'aguardando envio', erro: null }); return; }
   enviaSozinha.delete(id);
   if (cam.acesso === 'itsapi_push') { setStatus(id, { estado: 'aguardando push', erro: null }); return; }
   if (cam.acesso === 'sdk') { setStatus(id, { estado: 'sdk (fase futura)', erro: null }); return; }
@@ -150,6 +150,7 @@ export async function getSnapshot(id, fresh = false) {
   if (s.pending) return s.pending;
   const cam = await loadCamera(id);
   if (!cam) throw new Error('Câmera não encontrada');
+  if (cam.acesso === 'itscam_sat') throw Object.assign(new Error('Câmera SAT: só dados estatísticos, sem imagem.'), { code: 'sem_captura' });
   if (cam.acesso === 'itscam_rest') { // não tem snapshot sob demanda: devolve a última captura enviada
     if (s.buf) return s.buf;
     const ult = await one(`SELECT i.caminho FROM evento_imagens i JOIN eventos e ON e.id=i.evento_id WHERE e.camera_id=? ORDER BY e.id DESC LIMIT 1`, [id]);

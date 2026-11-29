@@ -15,6 +15,7 @@ import Usuarios from './pages/Usuarios.jsx';
 const Mapa = lazy(() => import('./pages/Mapa.jsx')); // Mapbox só carrega ao abrir o mapa
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const VelocidadeMedia = lazy(() => import('./pages/VelocidadeMedia.jsx'));
+const Trafego = lazy(() => import('./pages/Trafego.jsx'));
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -125,6 +126,7 @@ function Shell() {
         <L to="/registros" icon="records">Registros</L>
         <L to="/mapa" icon="map">Mapa</L>
         <L to="/velocidade-media" icon="avgspeed">Velocidade Média</L>
+        <L to="/trafego" icon="traffic">Tráfego (SAT)</L>
         <h6>Dispositivos</h6>
         <L to="/cameras" icon="camera">Câmeras</L>
         <L to="/analiticos" icon="ai">Analíticos de IA</L>
@@ -140,6 +142,7 @@ function Shell() {
           <Route path="/dashboard" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Dashboard /></Suspense>} />
           <Route path="/mapa" element={<Suspense fallback={<div className="empty">Carregando mapa…</div>}><Mapa /></Suspense>} />
           <Route path="/velocidade-media" element={<Suspense fallback={<div className="empty">Carregando…</div>}><VelocidadeMedia /></Suspense>} />
+          <Route path="/trafego" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Trafego /></Suspense>} />
           <Route path="/cameras" element={<Cameras />} />
           <Route path="/analiticos" element={<Analiticos />} />
           <Route path="/diagnostico" element={<Diagnostico />} />

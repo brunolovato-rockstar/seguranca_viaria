@@ -61,8 +61,10 @@ CREATE TABLE IF NOT EXISTS cameras (
   url_base     VARCHAR(200) NOT NULL,            -- http://localhost:63519 (túnel) ou http://192.168.1.108
   usuario      VARCHAR(60)  NOT NULL DEFAULT 'admin',
   senha_enc    VARCHAR(300) NULL,                -- AES-256-GCM (chave no .env)
-  acesso       ENUM('http_api','sdk','itsapi_push','itscam_rest') NOT NULL DEFAULT 'http_api', -- itscam_rest: ITSCAM envia (Cliente REST API)
-  chave_envio  VARCHAR(40)  NULL UNIQUE,         -- itscam_rest: vai no caminho da URL configurada na câmera
+  acesso       ENUM('http_api','sdk','itsapi_push','itscam_rest','itscam_sat') NOT NULL DEFAULT 'http_api', -- itscam_*: ITSCAM envia (Cliente REST API)
+  chave_envio  VARCHAR(40)  NULL UNIQUE,         -- itscam_*: vai no caminho da URL configurada na câmera
+  limite_kmh   INT UNSIGNED NULL,                -- SAT: limite da via no ponto
+  zona_m       DECIMAL(4,1) NULL,                -- SAT: comprimento da zona de detecção (para a ocupação)
   modo_eventos ENUM('attachFileProc','eventManager','desligado') NOT NULL DEFAULT 'attachFileProc',
   canal        INT          NOT NULL DEFAULT 1,
   faixas       INT          NOT NULL DEFAULT 2,
@@ -221,4 +223,52 @@ CREATE TABLE IF NOT EXISTS trecho_pares (
   INDEX ix_par_trecho (trecho_id, saida_em),
   INDEX ix_par_entrada (entrada_id),
   CONSTRAINT fk_par_trecho FOREIGN KEY (trecho_id) REFERENCES trechos(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ---------- SAT (análise de tráfego, câmera ITSCAM no modo SAT, sem placa) ----------
+-- Um veículo por linha; guardado por SAT_RETENCAO_DIAS (padrão 7). Os agregados de 5 min ficam.
+CREATE TABLE IF NOT EXISTS sat_passagens (
+  id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  camera_id   INT UNSIGNED NOT NULL,
+  ocorrido_em DATETIME(3)  NOT NULL,
+  faixa       TINYINT UNSIGNED NOT NULL,        -- 1 = mais à direita no sentido do tráfego
+  classe      TINYINT UNSIGNED NOT NULL,        -- 0 desc. 1 carro 2 moto 3 caminhão 4 ônibus 5 pickup 6 SUV 7 van 8 reboque
+  velocidade  DECIMAL(5,1) NULL,
+  comprimento DECIMAL(5,2) NULL,
+  confianca   DECIMAL(4,3) NULL,
+  headway_s   DECIMAL(7,2) NULL,                -- frente a frente com o veículo anterior da mesma faixa
+  gap_s       DECIMAL(7,2) NULL,                -- traseira do anterior até a frente deste
+  headway_m   DECIMAL(7,1) NULL,
+  gap_m       DECIMAL(7,1) NULL,
+  fonte_hw    ENUM('camera','servidor') NULL,
+  lote_id     BIGINT NULL,
+  idx         SMALLINT NULL,
+  UNIQUE KEY uq_sat (camera_id, lote_id, ocorrido_em, idx),
+  INDEX ix_sat_cam (camera_id, ocorrido_em),
+  INDEX ix_sat_data (ocorrido_em),
+  CONSTRAINT fk_sat_cam FOREIGN KEY (camera_id) REFERENCES cameras(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Somas brutas a cada 5 min (médias calculadas no fim: nunca "média das médias")
+CREATE TABLE IF NOT EXISTS sat_agregado (
+  camera_id  INT UNSIGNED NOT NULL,
+  inicio     DATETIME     NOT NULL,
+  faixa      TINYINT UNSIGNED NOT NULL,
+  classe     TINYINT UNSIGNED NOT NULL,
+  n          INT UNSIGNED NOT NULL DEFAULT 0,
+  n_vel      INT UNSIGNED NOT NULL DEFAULT 0,
+  soma_vel   DOUBLE NOT NULL DEFAULT 0,
+  soma_vel2  DOUBLE NOT NULL DEFAULT 0,
+  max_vel    DECIMAL(5,1) NULL,
+  n_acima    INT UNSIGNED NOT NULL DEFAULT 0,  -- acima do limite da via
+  n_hw       INT UNSIGNED NOT NULL DEFAULT 0,  -- com headway conhecido
+  soma_hw    DOUBLE NOT NULL DEFAULT 0,
+  n_hw1      INT UNSIGNED NOT NULL DEFAULT 0,  -- headway < 1 s
+  n_hw2      INT UNSIGNED NOT NULL DEFAULT 0,  -- < 2 s
+  n_hw3      INT UNSIGNED NOT NULL DEFAULT 0,  -- < 3 s
+  n_hw5      INT UNSIGNED NOT NULL DEFAULT 0,  -- < 5 s
+  ocup_s     DOUBLE NOT NULL DEFAULT 0,        -- tempo ocupando a zona de detecção
+  soma_comp  DOUBLE NOT NULL DEFAULT 0,
+  PRIMARY KEY (camera_id, inicio, faixa, classe),
+  INDEX ix_satag_data (inicio)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
