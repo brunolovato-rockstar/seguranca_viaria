@@ -90,7 +90,11 @@ function markerEl(c) {
 }
 function paintMarker(el, c, sel) {
   const st = estadoDe(c);
-  el.className = `mk mk--${st.k} ${sel ? 'sel' : ''}`; // não usar st-*: é classe global com fundo
+  // só mexe nas classes nossas: as "mapboxgl-marker…" que o Mapbox põe no elemento são as que posicionam o pin
+  // (trocar o className inteiro tirava o position:absolute e os pins se empilhavam, cada um mais deslocado)
+  el.classList.remove('mk--ok', 'mk--warn', 'mk--bad', 'mk--off'); // não usar st-*: é classe global com fundo
+  el.classList.add('mk', `mk--${st.k}`);
+  el.classList.toggle('sel', !!sel);
   el.querySelector('.mk-lb').textContent = c.codigo;
   const n = el.querySelector('.mk-n');
   n.textContent = c.hoje.total > 999 ? '999+' : String(c.hoje.total || '');
@@ -359,7 +363,8 @@ export default function Mapa() {
       if (!mk) {
         const el = markerEl(c);
         el.addEventListener('click', (e) => { e.stopPropagation(); setSelTr(null); setSel(c.id); });
-        mk = new mapboxgl.Marker({ element: el, anchor: 'bottom' }).setLngLat([c.longitude, c.latitude]).addTo(m);
+        // a ponta do pin (não a base do rótulo "CAM-0x" que fica embaixo dele) marca a coordenada
+        mk = new mapboxgl.Marker({ element: el, anchor: 'bottom', offset: [0, 21] }).setLngLat([c.longitude, c.latitude]).addTo(m);
         marks.current.set(c.id, mk);
       }
       mk.setLngLat([c.longitude, c.latitude]);
