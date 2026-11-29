@@ -15,6 +15,38 @@ const p85 = (arr) => {
 const media = (arr) => (arr.length ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : null);
 const parseGeo = (g) => { try { return typeof g === 'string' ? JSON.parse(g) : g; } catch { return null; } };
 
+const quantil = (arr, f) => { if (!arr.length) return null; const s = [...arr].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.ceil(f * s.length) - 1)]; };
+
+/**
+ * Tempo de percurso de referência, pelos pares das últimas 6 h:
+ *  tipico = mediana; ref = P95 × 1,25 (quem passou em A há mais que isso quase certamente saiu da via).
+ * Sem dados suficientes: tempo no limite da via e o tempo máximo do trecho.
+ */
+async function temposDoTrecho(t) {
+  const tempos = (await q('SELECT tempo_s FROM trecho_pares WHERE trecho_id=? AND saida_em >= DATE_SUB(NOW(), INTERVAL 6 HOUR)', [t.id])).map((r) => Number(r.tempo_s));
+  const noLimite = (t.distancia_m / (t.limite_kmh / 3.6));
+  if (tempos.length < 5) return { tipico: Math.round(noLimite), ref: t.tempo_max_min * 60, base: tempos.length };
+  return { tipico: Math.round(quantil(tempos, 0.5)), ref: Math.round(Math.min(t.tempo_max_min * 60, Math.max(60, quantil(tempos, 0.95) * 1.25))), base: tempos.length };
+}
+
+/** Passagens em A ainda sem par, dentro do tempo de referência: os veículos "a caminho" de B. */
+async function aCaminho(t, refS, lista = false) {
+  const sql = `FROM passagens p WHERE p.camera_id=? AND p.ocorrido_em >= DATE_SUB(NOW(3), INTERVAL ? SECOND)
+                 AND NOT EXISTS (SELECT 1 FROM trecho_pares x WHERE x.trecho_id=? AND x.entrada_id=p.id)`;
+  if (!lista) return Number((await one(`SELECT COUNT(*) n ${sql}`, [t.cam_entrada_id, refS, t.id])).n);
+  return q(`SELECT p.id, p.placa, p.ocorrido_em, p.tipo_veiculo ${sql} ORDER BY p.ocorrido_em DESC LIMIT 400`, [t.cam_entrada_id, refS, t.id]);
+}
+
+trechosRouter.get('/:id/a-caminho', async (req, res, next) => {
+  try {
+    const t = await one('SELECT * FROM trechos WHERE id=?', [req.params.id]);
+    if (!t) return res.status(404).json({ erro: 'Trecho não encontrado' });
+    const tm = await temposDoTrecho(t);
+    const agora = Date.now();
+    res.json({ tempo_tipico_s: tm.tipico, tempo_ref_s: tm.ref, veiculos: (await aCaminho(t, tm.ref, true)).map((p) => ({ id: p.id, placa: p.placa, tipo: p.tipo_veiculo, em: p.ocorrido_em, decorrido_s: Math.round((agora - new Date(p.ocorrido_em)) / 1000) })) });
+  } catch (e) { next(e); }
+});
+
 trechosRouter.get('/', async (req, res, next) => {
   try {
     const ts = await q(`SELECT t.*, ce.codigo ent_codigo, ce.nome ent_nome, ce.latitude ent_lat, ce.longitude ent_lng,
@@ -27,7 +59,10 @@ trechosRouter.get('/', async (req, res, next) => {
     const lidasA = await q(`SELECT t.id trecho_id, COUNT(*) n FROM trechos t JOIN passagens p ON p.camera_id=t.cam_entrada_id
                              WHERE p.ocorrido_em >= CURDATE() GROUP BY t.id`);
     const agora = Date.now();
+    const extra = new Map();
+    for (const t of ts) { const tm = await temposDoTrecho(t); extra.set(t.id, { ...tm, dentro: await aCaminho(t, tm.ref) }); }
     res.json(ts.map((t) => {
+      const ex = extra.get(t.id);
       const ps = pares.filter((p) => p.trecho_id === t.id);
       const v = ps.map((p) => Number(p.vel_media));
       const rec = ps.filter((p) => agora - new Date(p.saida_em) < 15 * 60000);
@@ -47,7 +82,11 @@ trechosRouter.get('/', async (req, res, next) => {
           taxa_pareamento: lidas ? Math.round((ps.length / lidas) * 100) : null,
         },
         recente: { n: rec.length, media: media(rec.map((p) => Number(p.vel_media))), tempo_medio: media(rec.map((p) => Number(p.tempo_s))) },
-        dentro: Number(passA.find((x) => x.trecho_id === t.id)?.n || 0),
+        dentro: ex.dentro,                                                   // a caminho de B (dentro do tempo normal de percurso)
+        aguardando: Number(passA.find((x) => x.trecho_id === t.id)?.n || 0), // todas as placas de A sem par, até o tempo máximo
+        tempo_tipico_s: ex.tipico,
+        tempo_ref_s: ex.ref,
+        tempos_base: ex.base,
       };
     }));
   } catch (e) { next(e); }
@@ -59,6 +98,38 @@ trechosRouter.get('/:id/pares', async (req, res, next) => {
     const rows = await q(`SELECT x.*, pe.placa placa_entrada FROM trecho_pares x LEFT JOIN passagens pe ON pe.id=x.entrada_id
                            WHERE x.trecho_id=? ORDER BY x.saida_em DESC LIMIT ?`, [req.params.id, lim]);
     res.json(rows.map((r) => ({ ...r, vel_media: Number(r.vel_media), tempo_s: Number(r.tempo_s) })));
+  } catch (e) { next(e); }
+});
+
+// detalhe de um veículo pareado (mesmo sem infração): as duas passagens e as fotos que ainda existirem
+trechosRouter.get('/pares/:id', async (req, res, next) => {
+  try {
+    const par = await one(`SELECT x.*, t.nome trecho_nome, t.rodovia, t.distancia_m, t.limite_kmh, t.tolerancia_kmh, t.tempo_max_min,
+                                  t.cam_entrada_id, t.cam_saida_id
+                             FROM trecho_pares x JOIN trechos t ON t.id=x.trecho_id WHERE x.id=?`, [req.params.id]);
+    if (!par) return res.status(404).json({ erro: 'Par não encontrado' });
+    const maxMin = Math.max(30, ...(await q('SELECT tempo_max_min FROM trechos WHERE ativo=1')).map((r) => r.tempo_max_min)) + 15;
+    const passagem = async (id, camId) => {
+      const p = await one(`SELECT p.*, c.codigo camera_codigo, c.nome camera_nome FROM passagens p JOIN cameras c ON c.id=p.camera_id WHERE p.id=?`, [id]);
+      const cam = p ? null : await one('SELECT codigo camera_codigo, nome camera_nome FROM cameras WHERE id=?', [camId]);
+      if (!p) return { apagada: true, ...cam };
+      let imagens = [];
+      if (p.evento_id) imagens = (await q('SELECT caminho FROM evento_imagens WHERE evento_id=? ORDER BY id', [p.evento_id])).map((i) => '/media/' + i.caminho);
+      else {
+        const f = typeof p.fotos_tmp === 'string' ? JSON.parse(p.fotos_tmp) : p.fotos_tmp;
+        imagens = (f || []).map((i) => '/media/' + i.caminho);
+      }
+      return {
+        id: p.id, placa: p.placa, em: p.ocorrido_em, faixa: p.faixa, tipo_veiculo: p.tipo_veiculo, marca: p.marca, cor_veiculo: p.cor_veiculo,
+        confianca: p.placa_confianca, camera_codigo: p.camera_codigo, camera_nome: p.camera_nome, evento_id: p.evento_id, imagens,
+        foto_ate: !p.evento_id && imagens.length ? new Date(new Date(p.ocorrido_em).getTime() + maxMin * 60000) : null,
+      };
+    };
+    res.json({
+      ...par, vel_media: Number(par.vel_media), tempo_s: Number(par.tempo_s),
+      entrada: await passagem(par.entrada_id, par.cam_entrada_id),
+      saida: await passagem(par.saida_id, par.cam_saida_id),
+    });
   } catch (e) { next(e); }
 });
 

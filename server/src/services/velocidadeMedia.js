@@ -81,7 +81,8 @@ async function processar({ camera, ev, imagens, eventoId }) {
     fotos = [];
     let n = 0;
     for (const img of imagens) {
-      const caminho = path.posix.join(rel, `${camera.id}_${+quando}_${n++}_${img.tipo}.jpg`);
+      // sufixo aleatório: duas placas da mesma câmera no mesmo segundo não podem dividir o arquivo
+      const caminho = path.posix.join(rel, `${camera.id}_${+quando}_${Math.random().toString(36).slice(2, 8)}_${n++}_${img.tipo}.jpg`);
       await fs.writeFile(path.join(config.storageDir, caminho), img.buf);
       fotos.push({ tipo: img.tipo, caminho });
     }

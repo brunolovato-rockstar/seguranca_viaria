@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { bus, useApp } from '../App.jsx';
-import { AN_ICON, Head, Icon, ago, groupOf } from '../ui.jsx';
+import { AN_ICON, Head, Icon, ago, copiarTexto, groupOf } from '../ui.jsx';
 
 const FINS = [
   { k: 'interior', n: 'Interior do veículo', ans: ['cinto', 'passageiro', 'celular', 'fumar', 'anpr'] },
@@ -177,7 +177,7 @@ function ItscamConfig({ c, setC }) {
   const host = window.location.host;
   const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname);
   const caminho = c.chave_envio ? `/itscam/${c.chave_envio}` : null;
-  const copiar = (t) => navigator.clipboard?.writeText(t).then(() => toast('Copiado.'));
+  const copiar = (t) => copiarTexto(t).then((ok) => toast(ok ? 'Copiado.' : 'Não consegui copiar: selecione o texto e use Ctrl+C.', ok ? undefined : 'bad'));
   const Linha = ({ k, v, mono, copy }) => (
     <div className="itc-l"><span>{k}</span><b className={mono ? 'mono' : ''}>{v}</b>{copy && <button type="button" className="btn sm" onClick={() => copiar(copy)}>Copiar</button>}</div>
   );

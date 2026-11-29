@@ -2,9 +2,10 @@
 // Abas: Monitoramento (ao vivo) e Trechos (cadastro).
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../api.js';
+import { api, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
-import { Head, Icon, Plate, fmtT } from '../ui.jsx';
+import { Head, Icon, Plate, fmtD, fmtT } from '../ui.jsx';
+import ImageZoom, { ZoomBox } from '../components/ImageZoom.jsx';
 import EventModal from '../components/EventModal.jsx';
 
 export const fmtKm = (m) => (m == null ? '—' : `${(m / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`);
@@ -78,6 +79,8 @@ function CartaoTrecho({ t }) {
   const [pares, setPares] = useState([]);
   const [novos, setNovos] = useState(() => new Set());
   const [open, setOpen] = useState(null);
+  const [par, setPar] = useState(null); // veículo pareado sem infração
+  const abrir = (p) => (p.evento_id ? setOpen(p.evento_id) : setPar(p.id));
   const load = useCallback(() => api(`/trechos/${t.id}/pares?limit=500`).then(setPares).catch(() => {}), [t.id]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -123,16 +126,18 @@ function CartaoTrecho({ t }) {
             <b>{fmtVel(rec.media)}<i>km/h</i></b>
             <span>{rec.n} veículo{rec.n === 1 ? '' : 's'} · percurso {fmtTempo(rec.tempo_medio)}</span>
           </div>
-          <div className="vm-k"><small>No trecho agora</small><b>{t.dentro}</b><span>passaram em A, ainda não em B</span></div>
+          <div className="vm-k" title={`${t.aguardando} placas de A ainda sem par até o tempo máximo (${t.tempo_max_min} min). Quem passou do tempo normal de percurso quase certamente saiu da via e não conta mais.`}>
+            <small>A caminho de B</small><b>{t.dentro}</b>
+            <span>passaram em A há até {fmtTempo(t.tempo_ref_s)} · percurso típico {fmtTempo(t.tempo_tipico_s)}</span></div>
           <div className="vm-k"><small>Pareados hoje</small><b>{t.hoje.pares}</b><span>{t.hoje.taxa_pareamento != null ? `${t.hoje.taxa_pareamento}% das placas de A` : '—'}</span></div>
           <div className="vm-k"><small>V85 hoje</small><b>{fmtVel(t.hoje.v85)}</b><span>média {fmtVel(t.hoje.media)} · máx {fmtVel(t.hoje.max)} km/h</span></div>
           <div className={`vm-k ${t.hoje.infracoes ? 'bad' : ''}`}><small>Infrações hoje</small><b>{t.hoje.infracoes}</b><span>acima de {t.limite_kmh + t.tolerancia_kmh} km/h</span></div>
         </div>
 
-        <Dispersao pares={pares} t={t} novos={novos} onPick={(p) => p.evento_id && setOpen(p.evento_id)} />
+        <Dispersao pares={pares} t={t} novos={novos} onPick={abrir} />
 
         <div className="vm-tab">
-          <div className="vm-tab-h">Últimos veículos pareados<span className="muted">ao vivo</span></div>
+          <div className="vm-tab-h">Últimos veículos pareados<span className="muted">ao vivo · clique para ver as passagens</span></div>
           <table>
             <thead><tr><th>Placa</th><th>Entrada (A)</th><th>Saída (B)</th><th>Percurso</th><th>Velocidade média</th><th>Situação</th></tr></thead>
             <tbody>
@@ -140,7 +145,7 @@ function CartaoTrecho({ t }) {
                 const n = nivel(p.vel_media, t);
                 const w = Math.min(100, (p.vel_media / ((t.limite_kmh + t.tolerancia_kmh) * 1.6)) * 100);
                 return (
-                  <tr key={p.id} className={`${novos.has(p.id) ? 'vm-novo' : ''} ${p.evento_id ? 'click' : ''}`} onClick={() => p.evento_id && setOpen(p.evento_id)}>
+                  <tr key={p.id} className={`${novos.has(p.id) ? 'vm-novo' : ''} click`} onClick={() => abrir(p)} title="Ver as duas passagens">
                     <td><Plate p={p.placa} />{p.aproximado ? <span className="vm-aprox" title={`Lida na entrada como ${p.placa_entrada || '?'}`}>≈ {p.placa_entrada}</span> : null}</td>
                     <td className="mono">{fmtT(p.entrada_em)}</td>
                     <td className="mono">{fmtT(p.saida_em)}</td>
@@ -158,6 +163,7 @@ function CartaoTrecho({ t }) {
         </div>
       </div>
       {open && <EventModal id={open} ids={ids} onClose={() => setOpen(null)} />}
+      {par && <ParModal id={par} ids={lista.map((p) => p.id)} onClose={() => setPar(null)} onInfracao={(id) => { setPar(null); setOpen(id); }} />}
     </section>
   );
 }
@@ -179,7 +185,7 @@ function Dispersao({ pares, t, novos, onPick }) {
   const ticksX = [1, 0.75, 0.5, 0.25, 0].map((f) => Math.round(min * f));
   return (
     <div className="vm-disp">
-      <div className="vm-tab-h">Velocidade de cada veículo<span className="muted">{pts.length} veículos · ponto vermelho abre a infração</span>
+      <div className="vm-tab-h">Velocidade de cada veículo<span className="muted">{pts.length} veículos · clique num ponto para ver o veículo</span>
         <span className="segtabs xs">{[15, 60, 180].map((m) => <button key={m} className={min === m ? 'on' : ''} onClick={() => setMin(m)}>{m < 60 ? `${m} min` : `${m / 60} h`}</button>)}</span></div>
       <svg viewBox={`0 0 ${W} ${H}`} className="vm-svg" onMouseLeave={() => setHover(null)}>
         <rect x={L} y={y(ymax)} width={W - L - R} height={y(tol) - y(ymax)} className="vm-zona-bad" />
@@ -191,7 +197,7 @@ function Dispersao({ pares, t, novos, onPick }) {
         {pts.map((p) => {
           const n = nivel(p.vel_media, t);
           return (
-            <circle key={p.id} cx={x(p.saida_em)} cy={y(p.vel_media)} r={novos.has(p.id) ? 6 : 4} className={`vm-dot ${n} ${novos.has(p.id) ? 'novo' : ''} ${p.evento_id ? 'click' : ''}`}
+            <circle key={p.id} cx={x(p.saida_em)} cy={y(p.vel_media)} r={novos.has(p.id) ? 6 : 4} className={`vm-dot ${n} ${novos.has(p.id) ? 'novo' : ''} click`}
               onMouseEnter={() => setHover(p)} onClick={() => onPick(p)} />
           );
         })}
@@ -204,6 +210,78 @@ function Dispersao({ pares, t, novos, onPick }) {
         )}
         {!pts.length && <text x={W / 2} y={H / 2} textAnchor="middle" className="vm-ax">Sem veículos pareados neste período</text>}
       </svg>
+    </div>
+  );
+}
+
+/** Detalhe de um veículo pareado: entrada e saída, percurso e velocidade (com ou sem infração). */
+function ParModal({ id, ids = [], onClose, onInfracao }) {
+  const nav = useNavigate();
+  const [cur, setCur] = useState(id);
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  const [zoom, setZoom] = useState(null);
+  useEffect(() => { setD(null); setErro(''); api(`/trechos/pares/${cur}`).then(setD).catch((e) => setErro(e.message)); }, [cur]);
+  const pos = ids.indexOf(cur);
+  const prev = pos > 0 ? ids[pos - 1] : null;
+  const next = pos >= 0 && pos < ids.length - 1 ? ids[pos + 1] : null;
+  useEffect(() => {
+    const k = (e) => {
+      if (zoom != null) return;
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowLeft' && prev) setCur(prev);
+      if (e.key === 'ArrowRight' && next) setCur(next);
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [prev, next, onClose, zoom]);
+  const n = d ? nivel(d.vel_media, d) : 'mute';
+  const fotos = d ? [d.entrada, d.saida].map((p, i) => p.imagens?.[0] && { src: media(p.imagens[0]), label: `${i ? 'Saída (B)' : 'Entrada (A)'} · ${p.camera_codigo} · ${fmtT(p.em)}` }).filter(Boolean) : [];
+  const sit = !d ? null : d.evento_id ? { k: 'bad', t: `Infração #${d.evento_id}` } : d.excesso ? { k: 'warn', t: 'Excesso (não gravado)' } : n === 'warn' ? { k: 'warn', t: 'Na tolerância' } : { k: 'ok', t: 'Dentro do limite' };
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="mwrap">
+        <button className="navarrow l" disabled={!prev} onClick={() => setCur(prev)} title="Anterior (←)"><Icon n="chevL" /></button>
+        <button className="navarrow r" disabled={!next} onClick={() => setCur(next)} title="Próximo (→)"><Icon n="chevR" /></button>
+        <div className="modal">
+          {!d ? <div className="empty">{erro || 'Carregando…'}</div> : (
+            <>
+              <div className="panel-h vm-par-h">
+                <Icon n="avgspeed" />
+                <span>Veículo pareado · <Plate p={d.saida.placa || d.placa} /></span>
+                <span className={`badge st-${sit.k}`}>{sit.t}</span>
+                <span className="r">{pos >= 0 && <span className="muted">{pos + 1} de {ids.length}</span>}<button className="btn icon" onClick={onClose}>✕</button></span>
+              </div>
+              <div className="vm-res" style={{ '--vmc': `var(--${n === 'mute' ? 'dim' : n})` }}>
+                <div className="vm-res-v vm-res-n"><small>Velocidade média</small><b>{fmtVel(d.vel_media)}<i>km/h</i></b><span>limite {d.limite_kmh} km/h · infração acima de {d.limite_kmh + d.tolerancia_kmh}</span></div>
+                <div><small>Trecho</small><b>{d.trecho_nome}</b><span>{d.rodovia || ''}</span></div>
+                <div><small>Distância</small><b>{fmtKm(d.distancia_m)}</b><span>entre A e B</span></div>
+                <div><small>Percurso</small><b>{fmtTempo(d.tempo_s)}</b><span>{fmtT(d.entrada_em)} → {fmtT(d.saida_em)}</span></div>
+                {d.evento_id
+                  ? <button className="btn pri" onClick={() => onInfracao(d.evento_id)}><Icon n="records" />Abrir infração</button>
+                  : <button className="btn" onClick={() => { onClose(); nav(`/mapa?trecho=${d.trecho_id}`); }}><Icon n="map" />Mapa</button>}
+              </div>
+              {!!d.aproximado && <div className="vm-aprox-band"><b>Pareamento aproximado:</b> lida como <span className="mono">{d.entrada.placa}</span> na entrada e <span className="mono">{d.saida.placa}</span> na saída (1 caractere diferente).</div>}
+              <div className="vm-pts">
+                {[['A', 'Entrada', d.entrada, 0], ['B', 'Saída', d.saida, 1]].map(([k, nome, p, i]) => (
+                  <div key={k} className="vm-pt-col">
+                    <div className="vm-pt-h"><span className="vm-pt">{k}</span><b>{nome}</b><span className="muted">{p.camera_codigo}{p.em && ` · ${fmtD(p.em)} ${fmtT(p.em)}`}{p.faixa != null && ` · faixa ${p.faixa}`}</span>
+                      {p.evento_id && <button className="btn sm" onClick={() => onInfracao(p.evento_id)}>Registro #{p.evento_id}<Icon n="chevR" /></button>}</div>
+                    {p.imagens?.[0]
+                      ? <ZoomBox src={media(p.imagens[0])} alt={nome} onFull={() => setZoom(fotos.length > 1 ? i : 0)} />
+                      : <div className="vm-semfoto"><Icon n="capture" /><span>{p.apagada ? 'Passagem já apagada (mais de 48 h)' : 'Foto não guardada'}</span><small>Fora de infração, a foto fica só no cache temporário e é apagada depois do tempo máximo do trecho.</small></div>}
+                    <div className="vm-pt-pl"><Plate p={p.placa} />{p.confianca != null && <span className="muted">{p.confianca}%</span>}
+                      <span className="muted">{[p.tipo_veiculo, p.marca, p.cor_veiculo].filter(Boolean).join(' · ')}</span></div>
+                    {p.foto_ate && <small className="muted">Foto disponível até {fmtT(p.foto_ate)} (não vira registro)</small>}
+                  </div>
+                ))}
+              </div>
+              <div className="mf"><span className="sp">Use ← → para navegar entre os veículos · roda do mouse amplia a foto</span><button className="btn" onClick={onClose}>Fechar</button></div>
+            </>
+          )}
+        </div>
+      </div>
+      {zoom != null && fotos.length > 0 && <ImageZoom imagens={fotos} start={Math.min(zoom, fotos.length - 1)} onClose={() => setZoom(null)} />}
     </div>
   );
 }

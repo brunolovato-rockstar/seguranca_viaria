@@ -23,6 +23,54 @@ function trechosGeo(trechos, selId) {
     })),
   };
 }
+const rotaDe = (t) => (t.geometria && tracadoOk(t) ? t.geometria : [[t.ent_lng, t.ent_lat], [t.sai_lng, t.sai_lat]]);
+const distM = (a, b) => { const k = Math.cos(((a[1] + b[1]) / 2) * Math.PI / 180); return Math.hypot((b[0] - a[0]) * k, b[1] - a[1]) * 111320; };
+/** Ponto a uma fração f (0..1) do comprimento da rota. */
+function pontoNaRota(coords, f) {
+  const seg = []; let tot = 0;
+  for (let i = 1; i < coords.length; i++) { const d = distM(coords[i - 1], coords[i]); seg.push(d); tot += d; }
+  let alvo = tot * Math.min(Math.max(f, 0), 1);
+  for (let i = 0; i < seg.length; i++) {
+    if (alvo <= seg[i]) { const r = seg[i] ? alvo / seg[i] : 0, a = coords[i], b = coords[i + 1]; return [a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r]; }
+    alvo -= seg[i];
+  }
+  return coords[coords.length - 1];
+}
+/** Veículos a caminho de B: posição estimada pelo tempo desde a passagem em A ÷ tempo típico de percurso. */
+function veiculosGeo(t, d, desde) {
+  if (!t || !d) return { type: 'FeatureCollection', features: [] };
+  const rota = rotaDe(t);
+  const extra = (Date.now() - desde) / 1000;
+  return {
+    type: 'FeatureCollection',
+    features: d.veiculos.map((v) => {
+      const f = (v.decorrido_s + extra) / Math.max(d.tempo_tipico_s, 1);
+      return { type: 'Feature', properties: { placa: v.placa, tipo: v.tipo || '', em: v.em, atrasado: f > 1 ? 1 : 0 }, geometry: { type: 'Point', coordinates: pontoNaRota(rota, Math.min(f, 0.98)) } };
+    }),
+  };
+}
+function camadaVeiculos(m, geo) {
+  if (!m.isStyleLoaded()) return;
+  const src = m.getSource('sv-veic');
+  if (src) { src.setData(geo); return; }
+  m.addSource('sv-veic', { type: 'geojson', data: geo });
+  m.addLayer({ id: 'sv-veic', type: 'circle', source: 'sv-veic',
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 3, 14, 6], 'circle-color': ['case', ['==', ['get', 'atrasado'], 1], '#8693A2', '#0F7BE0'],
+      'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5, 'circle-opacity': ['case', ['==', ['get', 'atrasado'], 1], 0.6, 0.95] } });
+  if (!m.__svVeicHover) {
+    const pop = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, className: 'vm-pop', offset: 10 });
+    m.on('mouseenter', 'sv-veic', (e) => {
+      m.getCanvas().style.cursor = 'pointer';
+      const p = e.features?.[0]?.properties;
+      if (!p) return;
+      const min = Math.round((Date.now() - new Date(p.em)) / 60000);
+      pop.setLngLat(e.features[0].geometry.coordinates).setHTML(`<b>${p.placa}</b><span>${p.tipo ? p.tipo + ' · ' : ''}passou em A há ${min} min</span>${p.atrasado === 1 ? '<span>além do tempo típico</span>' : ''}`).addTo(m);
+    });
+    m.on('mouseleave', 'sv-veic', () => { m.getCanvas().style.cursor = ''; pop.remove(); });
+    m.__svVeicHover = true;
+  }
+}
+
 function camadasTrechos(m, geo, onClick) {
   if (!m.isStyleLoaded()) return;
   const src = m.getSource('sv-trechos');
@@ -219,6 +267,10 @@ export default function Mapa() {
   const [selTr, setSelTr] = useState(() => Number(sp.get('trecho')) || null);
   const [vmEvs, setVmEvs] = useState([]);
   const popups = useRef([]);
+  const pills = useRef(new Map());          // rótulo de velocidade no meio de cada trecho
+  const [aCam, setACam] = useState(null);   // veículos a caminho de B no trecho escolhido
+  const aCamDesde = useRef(Date.now());
+  const [verVeic, setVerVeic] = useState(() => lerLS('sv_map_veic', true));
   const selTrRef = useRef(selTr);
   selTrRef.current = selTr;
   const [erro, setErro] = useState('');
@@ -297,6 +349,7 @@ export default function Mapa() {
     m.on('style.load', () => {
       aplica3D(m, tresRef.current, modeRef.current, false);
       camadasTrechos(m, trechosGeo(trechosRef.current, selTrRef.current), escolherTrecho.current);
+      camadaVeiculos(m, veicGeoRef.current);
     });
     map.current = m;
     estiloAtual.current = dados.estilo || ESTILOS[camada][mode];
@@ -351,6 +404,62 @@ export default function Mapa() {
     }
   }, [selTr, trAtual?.id, dados?.token]); // eslint-disable-line react-hooks/exhaustive-deps
   const fecharTrecho = () => { setSelTr(null); if (sp.get('trecho')) setSp({}); };
+
+  // rótulo com a velocidade média (15 min) no meio de cada trecho, sempre visível
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const vivos = new Set();
+    for (const t of trechos.filter((x) => x.ativo && x.ent_lat != null && x.sai_lat != null)) {
+      vivos.add(t.id);
+      let mk = pills.current.get(t.id);
+      if (!mk) {
+        const el = document.createElement('button');
+        el.addEventListener('click', (e) => { e.stopPropagation(); escolherTrecho.current(t.id); });
+        mk = new mapboxgl.Marker({ element: el, anchor: 'center' }).setLngLat(pontoNaRota(rotaDe(t), 0.5)).addTo(m);
+        pills.current.set(t.id, mk);
+      }
+      const n = t.recente.n ? nivel(t.recente.media, t) : 'mute';
+      const el = mk.getElement();
+      el.className = `vm-pill vm-pill--${n} ${t.id === selTr ? 'sel' : ''}`;
+      el.title = `${t.nome} · média dos últimos 15 min (${t.recente.n} veículos)`;
+      el.innerHTML = `<b>${t.recente.n ? fmtVel(t.recente.media) : '—'}</b><i>km/h</i><small>${t.recente.n ? fmtTempo(t.recente.tempo_medio) : fmtTempo(t.tempo_tipico_s)}</small>`;
+      mk.setLngLat(pontoNaRota(rotaDe(t), 0.5));
+    }
+    for (const [id, mk] of pills.current) if (!vivos.has(id)) { mk.remove(); pills.current.delete(id); }
+  }, [trechos, selTr, dados?.token]);
+
+  // veículos a caminho de B no trecho escolhido (recarrega a cada 15 s, anda a cada 2 s)
+  useEffect(() => { localStorage.setItem('sv_map_veic', JSON.stringify(verVeic)); }, [verVeic]);
+  useEffect(() => {
+    if (!selTr || !verVeic) { setACam(null); return undefined; }
+    let vivo = true;
+    const busca = () => api(`/trechos/${selTr}/a-caminho`).then((d) => { if (vivo) { aCamDesde.current = Date.now(); setACam(d); } }).catch(() => {});
+    busca();
+    const iv = setInterval(busca, 15000);
+    return () => { vivo = false; clearInterval(iv); };
+  }, [selTr, verVeic]);
+  const veicGeoRef = useRef(veiculosGeo(null));
+  const [, setTique] = useState(0);
+  useEffect(() => { const iv = setInterval(() => setTique((x) => x + 1), 2000); return () => clearInterval(iv); }, []);
+  veicGeoRef.current = veiculosGeo(trAtual && verVeic ? trAtual : null, aCam, aCamDesde.current);
+  useEffect(() => { if (map.current) camadaVeiculos(map.current, veicGeoRef.current); });
+
+  // chegou em B: mostra a placa e a velocidade em cima da câmera de saída por alguns segundos
+  useEffect(() => {
+    const on = (e) => {
+      const p = e.detail?.par;
+      const t = trechosRef.current.find((x) => x.id === p?.trecho_id);
+      if (!p || !t || t.id !== selTrRef.current || !map.current || t.sai_lat == null) return;
+      const n = nivel(p.vel_media, t);
+      const pop = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, className: `vm-pop vm-chegou ${n}`, offset: 44, anchor: 'bottom' })
+        .setLngLat([t.sai_lng, t.sai_lat]).setHTML(`<b>${p.placa}</b><em>${fmtVel(p.vel_media)} km/h</em><span>chegou em B · ${fmtTempo(p.tempo_s)}</span>`).addTo(map.current);
+      setTimeout(() => pop.remove(), 7000);
+      setACam((d) => (d ? { ...d, veiculos: d.veiculos.filter((v) => v.placa !== p.placa_entrada && v.placa !== p.placa) } : d));
+    };
+    bus.addEventListener('vm_par', on);
+    return () => bus.removeEventListener('vm_par', on);
+  }, []);
 
   // marcadores
   useEffect(() => {
@@ -462,9 +571,11 @@ export default function Mapa() {
                 </div>
                 <div className="ms-kpis">
                   <div><small>Média 15 min</small><b>{fmtVel(trAtual.recente.media)}</b></div>
-                  <div><small>No trecho agora</small><b>{trAtual.dentro}</b></div>
+                  <div><small>A caminho de B</small><b>{trAtual.dentro}</b></div>
                   <div><small>Infrações hoje</small><b>{trAtual.hoje.infracoes}</b></div>
                 </div>
+                <label className="vm-acomp"><input type="checkbox" checked={verVeic} onChange={(e) => setVerVeic(e.target.checked)} />
+                  <span><b>Acompanhar veículos no mapa</b><small>{verVeic && aCam ? `${aCam.veiculos.length} a caminho · posição estimada pelo percurso típico de ${fmtTempo(aCam.tempo_tipico_s)}` : 'Mostra quem passou em A andando pelo trecho até B'}</small></span></label>
                 <div className="ms-actions">
                   <button className="btn" onClick={() => nav('/velocidade-media')}><Icon n="avgspeed" />Monitoramento</button>
                   <button className="btn" onClick={() => nav('/registros?chaves=vel_media')}><Icon n="records" />Registros</button>

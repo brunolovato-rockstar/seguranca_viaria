@@ -754,3 +754,29 @@ pre.raw { font-family: var(--fm); font-size: 11.5px; white-space: pre-wrap; word
 .itc-foot .btn { margin-left: auto; }
 .itc-warn { color: var(--warn); width: 100%; }
 .itc-p { font-size: 12px; margin: 8px 0 0; }
+/* detalhe de veículo pareado */
+.vm-par-h { gap: 10px; }
+.vm-par-h > .i { width: 20px; height: 20px; color: var(--blue); }
+.vm-par-h > span:nth-child(2) { display: inline-flex; align-items: center; gap: 8px; }
+.vm-res-n { box-shadow: inset 4px 0 0 var(--vmc); }
+.vm-res-n b { color: var(--vmc); }
+.vm-semfoto { min-height: 200px; border: 1px dashed var(--line2); border-radius: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 16px; text-align: center; color: var(--muted); background: var(--panel2); }
+.vm-semfoto .i { width: 28px; height: 28px; color: var(--dim); }
+.vm-semfoto small { color: var(--dim); font-size: 11.5px; max-width: 320px; }
+/* mapa: rótulo de velocidade no trecho e veículos a caminho */
+.vm-pill { display: inline-flex; align-items: baseline; gap: 3px; padding: 3px 9px 4px; border-radius: 14px; border: 2px solid #fff; background: #8693A2; color: #fff; font: 600 12px/1.2 var(--fm, inherit); box-shadow: 0 2px 8px rgba(0,0,0,.3); cursor: pointer; white-space: nowrap; }
+.vm-pill b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.vm-pill i { font-style: normal; font-size: 10.5px; opacity: .9; }
+.vm-pill small { font-size: 10.5px; opacity: .85; margin-left: 4px; padding-left: 6px; border-left: 1px solid rgba(255,255,255,.5); font-weight: 500; }
+.vm-pill--ok { background: #1F8A4C; } .vm-pill--warn { background: #B26A00; } .vm-pill--bad { background: #C2363B; }
+.vm-pill.sel { box-shadow: 0 0 0 3px rgba(15,123,224,.55), 0 2px 8px rgba(0,0,0,.3); }
+.vm-acomp { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; margin: 0 0 12px; cursor: pointer; background: var(--panel2); }
+.vm-acomp input { margin-top: 3px; width: 16px; height: 16px; }
+.vm-acomp b { display: block; font-size: 13px; }
+.vm-acomp small { color: var(--muted); font-size: 12px; }
+.vm-chegou .mapboxgl-popup-content { border-left: 4px solid #1F8A4C; animation: vmChegou .35s ease-out; }
+.vm-chegou.warn .mapboxgl-popup-content { border-left-color: #B26A00; }
+.vm-chegou.bad .mapboxgl-popup-content { border-left-color: #C2363B; }
+.vm-chegou em { font-size: 14px; }
+.vm-chegou.ok em { color: #1F8A4C; } .vm-chegou.warn em { color: #B26A00; }
+@keyframes vmChegou { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }

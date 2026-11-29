@@ -92,3 +92,21 @@ export const Head = ({ crumb, title, children }) => (
     <div className="ptitle"><h1>{title}</h1><div className="right">{children}</div></div>
   </>
 );
+
+/** Copia texto. Em HTTP (sem HTTPS) o navegador bloqueia a API de área de transferência: usa o método antigo. */
+export async function copiarTexto(t) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); return true; }
+  } catch { /* cai no método antigo */ }
+  const ta = document.createElement('textarea');
+  ta.value = t;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}

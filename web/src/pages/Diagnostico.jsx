@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState, useCallback } from 'react';
 import { api } from '../api.js';
 import { bus, useApp } from '../App.jsx';
-import { Head, Icon, ago, fmtDT } from '../ui.jsx';
+import { Head, Icon, ago, copiarTexto, fmtDT } from '../ui.jsx';
 import { getToken } from '../api.js';
 
 function Integracao() {
@@ -12,7 +12,7 @@ function Integracao() {
   const [sel, setSel] = useState(null);
   const [full, setFull] = useState(null);
   useEffect(() => { setFull(null); if (sel) api(`/diagnostico/brutos/${sel}`).then(setFull); }, [sel]);
-  const copiar = () => navigator.clipboard?.writeText(full?.payload || '').then(() => alert('Texto copiado.'));
+  const copiar = () => copiarTexto(full?.payload || '').then((ok) => alert(ok ? 'Texto copiado.' : 'Não consegui copiar: selecione o texto e use Ctrl+C.'));
   const load = () => {
     api('/diagnostico/brutos?limit=100').then(setD);
     Promise.all([api('/cameras'), api('/cameras/status')]).then(([c, s]) => { setCams(c); setStatus(s); });
