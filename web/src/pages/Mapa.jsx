@@ -8,7 +8,7 @@ import { bus, useApp } from '../App.jsx';
 import { AN_ICON, AnBadge, Head, Icon, Plate, fmtT, groupOf } from '../ui.jsx';
 import { LiveImage } from './AoVivo.jsx';
 import EventModal from '../components/EventModal.jsx';
-import { fmtKm, fmtTempo, fmtVel, nivel } from './VelocidadeMedia.jsx';
+import { fmtKm, fmtTempo, fmtVel, nivel, tracadoOk } from './VelocidadeMedia.jsx';
 
 // trechos de velocidade média: linha entre as câmeras, colorida pela média dos últimos 15 min
 const COR_NIVEL = { ok: '#1F8A4C', warn: '#D08A00', bad: '#C2363B', mute: '#8693A2' };
@@ -18,7 +18,8 @@ function trechosGeo(trechos, selId) {
     features: trechos.filter((t) => t.ativo && (t.geometria || (t.ent_lat != null && t.sai_lat != null))).map((t) => ({
       type: 'Feature',
       properties: { id: t.id, cor: COR_NIVEL[t.recente.n ? nivel(t.recente.media, t) : 'mute'], sel: t.id === selId ? 1 : 0 },
-      geometry: { type: 'LineString', coordinates: t.geometria || [[t.ent_lng, t.ent_lat], [t.sai_lng, t.sai_lat]] },
+      // traçado salvo que não bate mais com as câmeras (mudaram de lugar): desenha a linha reta até recalcular
+      geometry: { type: 'LineString', coordinates: t.geometria && tracadoOk(t) ? t.geometria : [[t.ent_lng, t.ent_lat], [t.sai_lng, t.sai_lat]] },
     })),
   };
 }
@@ -322,7 +323,7 @@ export default function Mapa() {
     popups.current.forEach((p) => p.remove()); popups.current = [];
     if (!trAtual) { setVmEvs([]); return; }
     const m = map.current;
-    const coords = trAtual.geometria || [[trAtual.ent_lng, trAtual.ent_lat], [trAtual.sai_lng, trAtual.sai_lat]];
+    const coords = trAtual.geometria && tracadoOk(trAtual) ? trAtual.geometria : [[trAtual.ent_lng, trAtual.ent_lat], [trAtual.sai_lng, trAtual.sai_lat]];
     if (m && coords.every((c) => c[0] != null)) {
       const b = new mapboxgl.LngLatBounds();
       coords.forEach((c) => b.extend(c));

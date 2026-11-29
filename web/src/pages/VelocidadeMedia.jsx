@@ -14,6 +14,16 @@ export const fmtTempo = (s) => {
   const m = Math.floor(s / 60), r = Math.round(s % 60);
   return m ? `${m} min ${String(r).padStart(2, '0')} s` : `${r} s`;
 };
+/** Tempo máximo sugerido: o trecho percorrido a 40 km/h (mínimo 30 min). */
+export const tempoSugerido = (m) => Math.max(30, Math.ceil(((Number(m) || 0) / 1000 / 40) * 60 / 5) * 5);
+/** Tempo máximo curto demais: carros a 40 km/h expiram antes de chegar em B. */
+export const tempoCurto = (t) => Number(t.tempo_max_min) < ((Number(t.distancia_m) || 0) / 1000 / 40) * 60;
+/** O traçado salvo ainda começa e termina nas câmeras? (a localização da câmera pode ter mudado depois) */
+export const tracadoOk = (t) => {
+  const g = t.geometria;
+  if (!g || g.length < 2 || t.ent_lat == null || t.sai_lat == null) return true;
+  return haversine(g[0], [t.ent_lng, t.ent_lat]) < 500 && haversine(g[g.length - 1], [t.sai_lng, t.sai_lat]) < 500;
+};
 /** ok = até o limite · warn = acima do limite, dentro da tolerância · bad = infração */
 export const nivel = (v, t) => (v == null ? 'mute' : v > t.limite_kmh + t.tolerancia_kmh ? 'bad' : v > t.limite_kmh ? 'warn' : 'ok');
 
@@ -224,8 +234,10 @@ function Trechos({ trechos, reload }) {
                 <td className="mono">{fmtKm(t.distancia_m)}</td>
                 <td className="mono">{t.limite_kmh} km/h</td>
                 <td className="mono">+{t.tolerancia_kmh} km/h</td>
-                <td className="mono">{t.tempo_max_min} min</td>
-                <td>{t.geometria ? <span className="badge st-ok">pela estrada</span> : <span className="badge st-mute">linha reta</span>}</td>
+                <td className="mono">{t.tempo_max_min} min{tempoCurto(t) && <><br /><span className="badge st-bad" title={`Carros abaixo de ${Math.round((t.distancia_m / 1000) / (t.tempo_max_min / 60))} km/h expiram antes de chegar em B e não pareiam`}>curto · use {tempoSugerido(t.distancia_m)}</span></>}</td>
+                <td>{!t.geometria ? <span className="badge st-mute">linha reta</span>
+                  : tracadoOk(t) ? <span className="badge st-ok">pela estrada</span>
+                    : <span className="badge st-warn" title="A localização de uma das câmeras mudou depois do cálculo. Edite o trecho e clique em Calcular pelo mapa.">desatualizado</span>}</td>
                 <td>{t.ativo ? <span className="badge st-ok">Ativo</span> : <span className="badge st-mute">Desativado</span>}</td>
                 {admin && <td style={{ whiteSpace: 'nowrap' }}><button className="btn sm" onClick={() => setEdit({ ...t })}><Icon n="edit" />Editar</button> <button className="btn sm" style={{ color: 'var(--bad)' }} onClick={() => remover(t)}>Excluir</button></td>}
               </tr>
@@ -244,12 +256,12 @@ function Trechos({ trechos, reload }) {
   );
 }
 
-const haversine = (a, b) => {
+function haversine(a, b) {
   const R = 6371000, r = (d) => (d * Math.PI) / 180;
   const dLat = r(b[1] - a[1]), dLng = r(b[0] - a[0]);
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a[1])) * Math.cos(r(b[1])) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
-};
+}
 
 function TrechoForm({ init, onClose, onSaved }) {
   const { toast } = useApp();
@@ -274,11 +286,11 @@ function TrechoForm({ init, onClose, onSaved }) {
       const j = await r.json();
       const rota = j.routes?.[0];
       if (!rota) throw new Error(j.message || 'sem rota');
-      setT((x) => ({ ...x, distancia_m: Math.round(rota.distance), geometria: rota.geometry.coordinates }));
+      setT((x) => ({ ...x, distancia_m: Math.round(rota.distance), geometria: rota.geometry.coordinates, tempo_max_min: Math.max(Number(x.tempo_max_min) || 0, tempoSugerido(rota.distance)) }));
       setCalc({ estado: 'ok', txt: `${fmtKm(rota.distance)} pela estrada (traçado salvo para o mapa). Confira com o km da rodovia.` });
     } catch {
       const d = Math.round(haversine(a, b));
-      setT((x) => ({ ...x, distancia_m: d, geometria: null }));
+      setT((x) => ({ ...x, distancia_m: d, geometria: null, tempo_max_min: Math.max(Number(x.tempo_max_min) || 0, tempoSugerido(d)) }));
       setCalc({ estado: 'warn', txt: `Não consegui traçar a rota. Linha reta: ${fmtKm(d)} — ajuste para a distância real pela estrada.` });
     }
   };
@@ -306,10 +318,14 @@ function TrechoForm({ init, onClose, onSaved }) {
           <div className="f"><label>Distância (metros)</label><input className="mono" type="number" min="100" value={t.distancia_m} onChange={(e) => setT({ ...t, distancia_m: e.target.value })} placeholder="2000" /><span className="hint">{t.distancia_m ? fmtKm(Number(t.distancia_m)) : 'pela estrada'}</span></div>
           <div className="f"><label>&nbsp;</label><button className="btn" onClick={calcular} disabled={!camA || !camB || calc?.estado === 'calc'}><Icon n="map" />Calcular pelo mapa</button></div>
           {calc && <div className={`f full vm-calc ${calc.estado}`}>{calc.txt}</div>}
+          {!calc && t.geometria && camA && camB && !tracadoOk({ geometria: t.geometria, ent_lat: Number(camA.latitude), ent_lng: Number(camA.longitude), sai_lat: Number(camB.latitude), sai_lng: Number(camB.longitude) })
+            && <div className="f full vm-calc warn">O traçado salvo não começa/termina mais nas câmeras (a localização delas mudou). Clique em “Calcular pelo mapa” de novo.</div>}
           <div className="sect">Regra</div>
           <div className="f"><label>Limite da via (km/h)</label><input className="mono" type="number" value={t.limite_kmh} onChange={set('limite_kmh')} /></div>
           <div className="f"><label>Tolerância (km/h)</label><input className="mono" type="number" value={t.tolerancia_kmh} onChange={set('tolerancia_kmh')} /><span className="hint">infração acima de {Number(t.limite_kmh || 0) + Number(t.tolerancia_kmh || 0)} km/h</span></div>
-          <div className="f"><label>Tempo máximo de percurso (min)</label><input className="mono" type="number" value={t.tempo_max_min} onChange={set('tempo_max_min')} /><span className="hint">depois disso a placa de A expira (saiu da via, parou)</span></div>
+          <div className="f"><label>Tempo máximo de percurso (min)</label><input className="mono" type="number" value={t.tempo_max_min} onChange={set('tempo_max_min')} />{tempoCurto(t)
+            ? <span className="hint" style={{ color: 'var(--bad)' }}>Curto para {fmtKm(Number(t.distancia_m))}: carros abaixo de {Math.round((Number(t.distancia_m) / 1000) / (Number(t.tempo_max_min) / 60))} km/h não pareiam. Use {tempoSugerido(t.distancia_m)} min.</span>
+            : <span className="hint">depois disso a placa de A expira (saiu da via, parou)</span>}</div>
           <div className="f"><label>Percurso mais rápido sem infração</label><div className="vm-calc-min mono">{minS ? fmtTempo(minS) : '—'}</div></div>
           <label className="f full" style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}><input type="checkbox" style={{ width: 16, height: 16 }} checked={!!t.ativo} onChange={set('ativo')} />Trecho ativo</label>
         </div>
