@@ -51,7 +51,7 @@ export function fromItscam(body) {
   const placas = recs.filter((r) => r.plateInfo?.plate);
   // corpo sem recognitionList (modelo antigo, só com "plate"): usa os campos do primeiro veículo
   if (!placas.length && body.plate) placas.push({ imageIndex: 0, plateInfo: { plate: body.plate, plateProbability: body.plateProbability, plateBoundingBox: body.plateBoundingBox } });
-  return placas.map((r, n) => {
+  const leituras = placas.map((r, n) => {
     const idx = Number(r.imageIndex) || 0;
     const veics = recs.filter((v) => v.vehicleInfo && (Number(v.imageIndex) || 0) === idx);
     const v = (veics.find((x) => dentro(r.plateInfo.plateBoundingBox, x.vehicleInfo.vehicleBoundingBox)) || (veics.length === 1 ? veics[0] : null))?.vehicleInfo || {};
@@ -75,6 +75,16 @@ export function fromItscam(body) {
       imagens: img ? [{ tipo: 'evento', buf: img }] : [],
     };
   });
+  // a mesma placa lida em mais de uma exposição do mesmo envio: fica a leitura de maior confiança
+  const porPlaca = new Map();
+  for (const l of leituras) {
+    if (!l.placa) continue;
+    const ja = porPlaca.get(l.placa);
+    if (!ja || (l.placa_confianca ?? 0) > (ja.placa_confianca ?? 0)) porPlaca.set(l.placa, l);
+  }
+  const unicas = [...porPlaca.values()];
+  unicas.forEach((l, i) => { l.dados.itscam.leitura = i + 1; l.dados.itscam.de = unicas.length; l.dados.itscam.exposicoes = imgs.length; });
+  return unicas;
 }
 
 itscamRouter.get('/:chave', async (req, res) => { // para o técnico testar a URL no navegador
@@ -105,3 +115,14 @@ async function receber(req, res) {
 }
 itscamRouter.post('/:chave', (req, res) => receber(req, res).catch((e) => { console.error('[ITSCAM]', e.message); res.status(500).json({ ok: false, erro: e.message }); }));
 itscamRouter.put('/:chave', (req, res) => receber(req, res).catch((e) => { console.error('[ITSCAM]', e.message); res.status(500).json({ ok: false, erro: e.message }); }));
+
+// upload que a câmera abandonou no meio (rede lenta / timeout curto): aviso curto, a Persistência da câmera reenvia
+itscamRouter.use((err, req, res, next) => {
+  if (err?.type === 'request.aborted' || err?.code === 'ECONNABORTED') {
+    console.warn(`[ITSCAM] envio interrompido pela câmera (${Math.round((err.received || 0) / 1024)} de ${Math.round((err.expected || 0) / 1024)} KB) — rede lenta ou timeout curto na câmera`);
+    return res.headersSent ? undefined : res.status(400).end();
+  }
+  if (err?.type === 'entity.too.large') return res.status(413).json({ ok: false, erro: 'Envio grande demais: reduza a resolução do JPEG na câmera' });
+  if (err?.type === 'entity.parse.failed') return res.status(400).json({ ok: false, erro: 'JSON inválido: confira os Dados do corpo na câmera' });
+  next(err);
+});
