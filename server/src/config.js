@@ -22,6 +22,11 @@ export const config = {
   go2rtcUrl: process.env.GO2RTC_URL || 'http://127.0.0.1:1984',
   // mse = só WebSocket pela porta do site (funciona atrás de firewall); webrtc,mse = tenta WebRTC (precisa da porta UDP/TCP 8555 aberta)
   go2rtcModo: process.env.GO2RTC_MODO || 'mse',
+  // Gravação sob demanda (Ao Vivo → Gravar): limite por gravação, retenção e ffmpeg (opcional, só para finalizar o MP4)
+  gravacaoMaxMin: Math.max(1, Number(process.env.GRAVACAO_MAX_MIN || 60)),
+  gravacaoRetencaoDias: Math.max(1, Number(process.env.GRAVACAO_RETENCAO_DIAS || 30)),
+  gravacaoMinLivreGB: Math.max(0, Number(process.env.GRAVACAO_MIN_LIVRE_GB || 2)),
+  ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg',
   mapboxToken: process.env.MAPBOX_TOKEN || '',
   // 0 = não grava leituras de placa (ANPR): nem registro, nem fotos, nem o texto bruto. Infrações continuam normais.
   salvarAnpr: process.env.SALVAR_ANPR !== '0',

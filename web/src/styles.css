@@ -879,3 +879,21 @@ pre.raw { font-family: var(--fm); font-size: 11.5px; white-space: pre-wrap; word
 .sat-help-ns > div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 6px; background: color-mix(in oklab, var(--ns) 14%, transparent); border-top: 4px solid var(--ns); text-align: center; }
 .sat-help-ns b { font: 700 22px/1 var(--fm); color: var(--ns); } .sat-help-ns span { font-size: 12px; font-weight: 600; } .sat-help-ns small { font-size: 10.5px; color: var(--muted); }
 .sat-help-crit ol { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
+
+/* ---------- gravação de vídeo ---------- */
+@keyframes rec-pisca { 50% { opacity: .25; } }
+.btn.rec svg { color: #D93A3A; width: 13px; height: 13px; }
+.btn.rec.on { background: #C2363B; border-color: #C2363B; color: #fff; font-variant-numeric: tabular-nums; }
+.btn.rec.on svg { color: #fff; }
+.btn.rec.on:hover { background: #A92C31; }
+.video .chip.rec-chip { background: #C2363B; color: #fff; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.rec-chip i, .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; animation: rec-pisca 1s steps(1) infinite; }
+.badge .rec-dot { margin-right: 2px; }
+.grav-nota { margin-left: auto; align-self: center; font-size: 12.5px; }
+.grav-erro { font-size: 12px; margin-top: 3px; max-width: 260px; }
+.grav-desc { max-width: 280px; }
+.grav-acoes { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.grav-player { background: #000; display: grid; place-items: center; }
+.grav-player video { width: 100%; max-height: 72vh; display: block; }
+.toast a { color: inherit; text-decoration: underline; font-weight: 600; }
+a.btn { text-decoration: none; color: inherit; }

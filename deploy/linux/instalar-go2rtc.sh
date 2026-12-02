@@ -21,6 +21,11 @@ chmod +x "$DIR/go2rtc.novo"
 mv -f "$DIR/go2rtc.novo" "$DIR/go2rtc"
 "$DIR/go2rtc" -version || true
 
+if ! command -v ffmpeg >/dev/null; then
+  echo "→ ffmpeg (finaliza os MP4 das gravações)"
+  apt-get install -y ffmpeg >/dev/null 2>&1 || echo "  não foi possível instalar o ffmpeg agora (as gravações funcionam mesmo assim)"
+fi
+
 echo "→ Configuração (só 127.0.0.1; o site faz o proxy em /go2rtc)"
 cp "$APP/deploy/linux/go2rtc.yaml" "$DIR/go2rtc.yaml"
 chown -R "$USR:$USR" "$DIR"

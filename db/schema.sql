@@ -272,3 +272,22 @@ CREATE TABLE IF NOT EXISTS sat_agregado (
   PRIMARY KEY (camera_id, inicio, faixa, classe),
   INDEX ix_satag_data (inicio)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Gravações de vídeo sob demanda (botão Gravar do Ao Vivo). O arquivo fica em storage/gravacoes/AAAA-MM/.
+CREATE TABLE IF NOT EXISTS gravacoes (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  camera_id    INT UNSIGNED NOT NULL,
+  usuario_id   INT UNSIGNED NULL,
+  usuario_txt  VARCHAR(60)  NULL,             -- quem iniciou
+  parado_por   VARCHAR(60)  NULL,             -- quem parou (ou "limite"/"servidor")
+  inicio       DATETIME(3)  NOT NULL,
+  fim          DATETIME(3)  NULL,
+  duracao_s    INT UNSIGNED NULL,
+  arquivo      VARCHAR(255) NULL,             -- caminho relativo ao storage (servido em /media)
+  tamanho      BIGINT UNSIGNED NULL,
+  status       ENUM('gravando','concluida','erro') NOT NULL DEFAULT 'gravando',
+  descricao    VARCHAR(300) NULL,
+  erro         VARCHAR(300) NULL,
+  KEY idx_grav_cam (camera_id, inicio),
+  KEY idx_grav_inicio (inicio)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

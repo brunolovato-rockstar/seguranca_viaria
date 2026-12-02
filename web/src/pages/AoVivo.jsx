@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, getToken, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
-import { AN_ICON, AnBadge, Head, Icon, Plate, fmtT, groupOf } from '../ui.jsx';
+import { AN_ICON, AnBadge, Head, Icon, Plate, fmtDur, fmtT, groupOf } from '../ui.jsx';
 import EventModal from '../components/EventModal.jsx';
 
 export function LiveVideo({ cam }) {
@@ -135,6 +135,43 @@ export default function AoVivo() {
   const [now, setNow] = useState(new Date());
   const [captura, setCaptura] = useState(true);
   const { user, toast } = useApp();
+  // gravação sob demanda: camera_id -> { id, inicio } das gravações em andamento (qualquer usuário)
+  const [grav, setGrav] = useState({});
+  const [gravBusy, setGravBusy] = useState(false);
+  useEffect(() => {
+    const carrega = () => api('/gravacoes/ativas').then((r) => setGrav(Object.fromEntries(r.items.map((g) => [g.camera_id, g])))).catch(() => {});
+    carrega();
+    const on = (e) => {
+      const g = e.detail.gravacao;
+      setGrav((m) => {
+        const n = { ...m };
+        if (g.status === 'gravando') n[g.camera_id] = { id: g.id, inicio: g.inicio };
+        else if (n[g.camera_id]?.id === g.id) delete n[g.camera_id];
+        return n;
+      });
+      if (g.status === 'concluida' && g.usuario_txt === user.usuario) toast(<>Gravação de {g.camera_codigo} salva ({fmtDur(g.duracao_s)}). <a href="/gravacoes" onClick={(ev) => { ev.preventDefault(); nav('/gravacoes'); }}>Ver em Gravações</a></>);
+      if (g.status === 'erro' && g.usuario_txt === user.usuario) toast(`Gravação de ${g.camera_codigo} falhou: ${g.erro}`, 'bad');
+    };
+    bus.addEventListener('gravacao', on);
+    const iv = setInterval(carrega, 30000); // garante o estado se o WebSocket cair
+    return () => { bus.removeEventListener('gravacao', on); clearInterval(iv); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const iniciarGrav = async (c) => {
+    setGravBusy(true);
+    try {
+      const g = await api('/gravacoes/iniciar', { method: 'POST', body: { camera_id: c.id } });
+      setGrav((m) => ({ ...m, [c.id]: { id: g.id, inicio: g.inicio } }));
+      toast(`Gravando ${c.codigo}. Clique em Parar quando quiser.`);
+    } catch (e) { toast(e.message, 'bad'); }
+    setGravBusy(false);
+  };
+  const pararGrav = async (c) => {
+    const g = grav[c.id];
+    if (!g) return;
+    setGravBusy(true);
+    try { await api(`/gravacoes/${g.id}/parar`, { method: 'POST' }); setGrav((m) => { const n = { ...m }; delete n[c.id]; return n; }); } catch (e) { toast(e.message, 'bad'); }
+    setGravBusy(false);
+  };
   const [ans, setAns] = useState([]);
   const [hidden, setHiddenState] = useState(() => new Set(JSON.parse(localStorage.getItem('sv_feed_hidden') || '["anpr"]')));
   const [showFiltro, setShowFiltro] = useState(false);
@@ -189,6 +226,8 @@ export default function AoVivo() {
   const cam = cams.find((c) => c.id === sel);
   const st = cam ? status[cam.id] : null;
   const thumbOf = (e) => e.imagens?.[0]?.url;
+  const gAtiva = cam ? grav[cam.id] : null;
+  const gTempo = gAtiva ? fmtDur(Math.max(0, Math.round((now - new Date(gAtiva.inicio)) / 1000))) : '';
 
   return (
     <>
@@ -208,13 +247,16 @@ export default function AoVivo() {
             {[1, 2, 4, 8].map((f) => <option key={f} value={f}>{f} fps</option>)}
           </select>
         )}
+        {cam?.rtsp_url && (gAtiva
+          ? <button className="btn rec on" disabled={gravBusy} onClick={() => pararGrav(cam)} title="Parar e salvar a gravação"><Icon n="stop" />Parar · {gTempo}</button>
+          : <button className="btn rec" disabled={gravBusy} onClick={() => iniciarGrav(cam)} title="Grava o vídeo desta câmera no servidor até você clicar em Parar"><Icon n="rec" />Gravar vídeo</button>)}
       </Head>
       {!cams.length ? <div className="panel empty">Nenhuma câmera ativa. Cadastre em Câmeras.</div> : (
         <div className="live-grid">
           <div className="viewer">
             <div className="video">
               {modo === 'video' ? <LiveVideo cam={cam} /> : <LiveImage cam={cam} modo={modo} fps={fps} />}
-              <div className="ov tl"><span className={`live-dot ${st?.estado === 'online' ? '' : 'off'}`}><i />AO VIVO</span><span className="chip">{cam?.codigo} · {cam?.nome}</span>{cam && <span className={`chip tp tp-${tipoCam(cam).k}`}>{tipoCam(cam).n}</span>}</div>
+              <div className="ov tl"><span className={`live-dot ${st?.estado === 'online' ? '' : 'off'}`}><i />AO VIVO</span><span className="chip">{cam?.codigo} · {cam?.nome}</span>{cam && <span className={`chip tp tp-${tipoCam(cam).k}`}>{tipoCam(cam).n}</span>}{gAtiva && <span className="chip rec-chip"><i />REC {gTempo}</span>}</div>
               <div className="ov tr"><span className="chip mono">{now.toLocaleString('pt-BR').replace(',', '')}</span></div>
               <div className="ov br"><span className="chip">Eventos: {st?.estado || '—'}{st?.erro ? ` · ${st.erro}` : ''}</span></div>
             </div>

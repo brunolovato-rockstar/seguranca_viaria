@@ -95,12 +95,44 @@ O navegador acessa o vídeo pelo próprio site (`/go2rtc`, com o login do sistem
 Os próximos `atualizar.sh` mantêm a configuração do go2rtc em dia.
 
 **b) A porta RTSP da câmera alcançável a partir do servidor.** O vídeo não passa pela porta 80 da câmera:
-é preciso levar a **554** até o servidor, do mesmo jeito que a 80 chega hoje (túnel/VPN). Depois:
+é preciso levar a **554** até o servidor. Com o Varco (câmera atrás do gateway do Varco):
 
-1. Teste do servidor: `timeout 5 bash -c '</dev/tcp/ENDERECO/PORTA' && echo aberta || echo FECHADA`
-2. **Câmeras → Editar CAM-01 → URL RTSP**: `rtsp://ENDERECO:PORTA/cam/realmonitor?channel=1&subtype=1`
-   (sem usuário/senha; `subtype=1` é o substream, normalmente em H.264 — o navegador não toca H.265).
-3. Ao Vivo → **Vídeo**.
+1. **Instalar o cliente** (o `.deb` vem do portal do Varco; copie para o servidor com `scp`):
+   ```bash
+   sudo dpkg -i /tmp/varco-client_*_amd64.deb
+   ```
+2. **Login do Varco para o usuário `svapp`** (uma vez só; a sessão se renova sozinha). O servidor não tem navegador,
+   então o link é capturado no servidor, o login é feito no navegador do seu PC e o retorno volta para o servidor.
+
+   Terminal 1 (fica esperando):
+   ```bash
+   mkdir -p /tmp/fakebrowser
+   printf '#!/bin/sh\necho "$1" > /tmp/varco-url.txt\n' > /tmp/fakebrowser/xdg-open
+   chmod 755 /tmp/fakebrowser/xdg-open
+   sudo -u svapp -H env PATH=/tmp/fakebrowser:$PATH BROWSER=/tmp/fakebrowser/xdg-open /usr/lib/varco/varco-client auth -browser
+   ```
+   Terminal 2: `cat /tmp/varco-url.txt` → abra o link **no navegador do seu PC** e entre no Varco. No fim o navegador
+   tenta abrir `http://127.0.0.1:XXXXX/callback?code=...` e dá erro (normal): copie esse endereço inteiro e rode,
+   ainda no terminal 2, `curl -s 'http://127.0.0.1:XXXXX/callback?code=...'`. O terminal 1 termina sozinho.
+   Depois: `rm -rf /tmp/fakebrowser /tmp/varco-url.txt`.
+3. **Túnel da 554 como serviço** (`varco-rtsp`). UUID do dispositivo e IP da câmera são os mesmos do túnel da
+   porta 80 no portal do Varco (*Device* e *Remote Host*):
+   ```bash
+   sudo bash /opt/seguranca-viaria/deploy/linux/instalar-varco-rtsp.sh <UUID> <IP-da-camera> 63554
+   # POC atual: cf39aeb0-905d-4847-a676-a0650130716a  192.168.1.108
+   ```
+   Sem o `-remoteHost` (IP da câmera) o túnel vai para a 554 do gateway e o vídeo dá *connection reset by peer*.
+4. **Câmeras → Editar CAM-01 → URL RTSP**: `rtsp://127.0.0.1:63554/cam/realmonitor?channel=1&subtype=0`
+   (sem usuário/senha). `subtype=0` é o stream principal, `subtype=1` o substream: use o que estiver em **H.264**
+   (o navegador não toca H.265). Na POC, o principal (0) é o que está em H.264.
+5. Ao Vivo → **Vídeo**. Se mudou algo e ainda mostra o erro anterior: `sudo systemctl restart go2rtc seguranca-viaria`.
+
+Teste da câmera pelo túnel (com o usuário e a senha **reais** da câmera; `sudo apt install -y ffmpeg` se não tiver):
+```bash
+ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,width,height -of compact \
+  'rtsp://USUARIO:SENHA@127.0.0.1:63554/cam/realmonitor?channel=1&subtype=0'
+```
+`codec_name=h264` = ok · `hevc` = mude o stream para H.264 na câmera · `401` = usuário/senha · *connection reset* = falta o IP da câmera no túnel.
 
 Para ver o que o go2rtc está recebendo (erros de RTSP, codec), abra um túnel SSH a partir do seu PC
 e acesse o painel dele no navegador:
@@ -109,5 +141,18 @@ e acesse o painel dele no navegador:
 ssh -L 1984:127.0.0.1:1984 usuario@IP-DO-SERVIDOR      # depois abra http://localhost:1984
 ```
 
-Log: `journalctl -u go2rtc -f`.
+Logs: `journalctl -u go2rtc -f` e `journalctl -u varco-rtsp -f`.
+
+## 7. Gravação de vídeo (Ao Vivo → Gravar vídeo)
+
+O policial clica em **Gravar vídeo** no Ao Vivo e em **Parar** quando quiser; o servidor grava o que o go2rtc
+já recebe da câmera (não abre outra conexão com ela e não depende do navegador ficar aberto). As gravações ficam em
+**Monitoramento → Gravações** (assistir, baixar MP4, descrição; excluir só admin) e em `server/storage/gravacoes/AAAA-MM/`.
+
+- Requisitos: go2rtc (passo 6) e a câmera com URL RTSP. O `ffmpeg` é recomendado (finaliza o MP4):
+  `sudo apt install -y ffmpeg` (o `instalar-go2rtc.sh` já instala).
+- `.env`: `GRAVACAO_MAX_MIN` (limite por gravação, padrão 60), `GRAVACAO_RETENCAO_DIAS` (padrão 30, apaga
+  sozinho as mais antigas) e `GRAVACAO_MIN_LIVRE_GB` (não começa a gravar com menos que isso livre, padrão 2).
+- Espaço: o stream principal ocupa cerca de 1 a 4 GB por hora. Confira com `df -h /opt/seguranca-viaria`.
+- Se o servidor reiniciar no meio, a gravação é fechada com o que já tinha sido gravado.
 

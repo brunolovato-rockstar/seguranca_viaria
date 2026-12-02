@@ -23,6 +23,11 @@ const P = {
   chevR: <path d="M9 5l7 7-7 7" />,
   down: <path d="M6 9l6 6 6-6" />,
   plug: <><path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0z" /><path d="M12 17v4" /></>,
+  film: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" /></>,
+  rec: <circle cx="12" cy="12" r="6" fill="currentColor" stroke="none" />,
+  stop: <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />,
+  download: <><path d="M12 4v11M7 10l5 5 5-5" /><path d="M4 20h16" /></>,
+  trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></>,
   // analíticos
   seatbelt: <><circle cx="12" cy="5" r="2.5" /><path d="M6 21v-7a6 6 0 0 1 12 0v7" /><path d="M8 10l9 11" /></>,
   passenger: <><circle cx="9" cy="5" r="2.2" /><circle cx="16" cy="6" r="2" /><path d="M4 21v-6a5 5 0 0 1 10 0v6M13 21v-5a4 4 0 0 1 7-2.6" /><path d="M14 11l6 9" /></>,
@@ -77,6 +82,14 @@ export function Plate({ p, lg }) {
 export const fmtDT = (t) => (t ? new Date(t).toLocaleString('pt-BR') .replace(',', '') : '—');
 export const fmtT = (t) => (t ? new Date(t).toLocaleTimeString('pt-BR') : '—');
 export const fmtD = (t) => (t ? new Date(t).toLocaleDateString('pt-BR') : '—');
+/** Duração em segundos → 0:45 · 12:03 · 1:02:09 */
+export const fmtDur = (s) => {
+  if (s == null) return '—';
+  const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const x = Math.floor(s % 60);
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
+};
+/** Bytes → 812 KB · 34,5 MB · 1,2 GB */
+export const fmtBytes = (b) => (b == null ? '—' : b < 1048576 ? `${Math.round(b / 1024)} KB` : b < 1073741824 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${(b / 1073741824).toFixed(2).replace('.', ',')} GB`);
 export function ago(t) {
   const s = Math.round((Date.now() - new Date(t)) / 1000);
   if (s < 60) return `há ${Math.max(s, 0)} s`;
