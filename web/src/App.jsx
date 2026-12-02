@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback, lazy, Suspense } from 'react';
-import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
-import { api, connectWs, getToken, setToken } from './api.js';
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { api, connectWs, getToken, setToken, wsPagina } from './api.js';
 import { Icon, fmtBytes } from './ui.jsx';
 import logoWhite from './assets/logo_allwhite.png';
 import Login from './pages/Login.jsx';
@@ -76,6 +76,8 @@ function Shell() {
   const nav = useNavigate();
 
   useEffect(() => { localStorage.setItem('sv_side', collapsed ? '1' : '0'); }, [collapsed]);
+  const loc = useLocation();
+  useEffect(() => { wsPagina(loc.pathname); }, [loc.pathname]);
   useEffect(() => {
     const load = () => Promise.all([api('/cameras'), api('/cameras/status')]).then(([list, st]) => {
       const ativos = list.filter((c) => c.ativo);
@@ -105,6 +107,7 @@ function Shell() {
         <div className="tb-title">Segurança Viária</div>
         <span className="tb-sep" />
         <div className="tb-item"><span className="k">Câmeras</span><span className="v">{cams.online} de {cams.total} online</span>{off > 0 && <span className="tb-warn">· {off} offline</span>}</div>
+        <Presenca admin={user.perfil === 'admin'} />
         <div className="tb-spacer" />
         <div className={`tb-st hide-md ${off ? 'bad' : ''}`}><i />{off ? 'Atenção: câmera sem conexão' : 'Operação normal'}</div>
         <span className="tb-sep hide-md" />
@@ -200,5 +203,70 @@ function DiscoLateral() {
       </ul>
       {nivel === 'bad' && <div className="disco-alerta">Pouco espaço: novas gravações podem ser recusadas.</div>}
     </div>
+  );
+}
+
+const TELAS = {
+  '/dashboard': 'Dashboard', '/ao-vivo': 'Vídeo Ao Vivo', '/gravacoes': 'Gravações', '/registros': 'Registros', '/mapa': 'Mapa',
+  '/velocidade-media': 'Velocidade Média', '/trafego': 'Tráfego', '/cameras': 'Câmeras', '/analiticos': 'Analíticos',
+  '/diagnostico': 'Diagnóstico', '/log-acesso': 'Log de Acesso', '/usuarios': 'Usuários',
+};
+const mbps = (b) => (b == null ? '—' : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0).replace('.', ',')} Mbps`);
+const haQuanto = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)} h ${m % 60} min`; };
+
+/** Selo no topo com quantos usuários estão com o sistema aberto; ao clicar, a carga do servidor e (admin) quem são. */
+function Presenca({ admin }) {
+  const [p, setP] = useState(null);
+  const [aberto, setAberto] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    const ler = () => api('/presenca').then((r) => vivo && setP(r)).catch(() => {});
+    ler();
+    const t = setInterval(ler, aberto ? 5000 : 15000);
+    bus.addEventListener('presenca', ler);
+    return () => { vivo = false; clearInterval(t); bus.removeEventListener('presenca', ler); };
+  }, [aberto]);
+  if (!p) return null;
+  const s = p.servidor || {};
+  const cor = (v, w, b) => (v == null ? '' : v >= b ? 'bad' : v >= w ? 'warn' : 'ok');
+  return (
+    <>
+      <span className="tb-sep hide-sm" />
+      <div className="pres-wrap hide-sm">
+      <button className={`tb-pres ${p.nivel}`} onClick={() => setAberto(!aberto)}
+        title={p.nivel === 'ok' ? 'Usuários com o sistema aberto agora' : `Atenção: ${p.motivos.join(', ')}`}>
+        <Icon n="users" /><b>{p.usuarios}</b> online{p.nivel !== 'ok' && <em>{p.nivel === 'bad' ? 'servidor sobrecarregado' : 'servidor carregado'}</em>}
+      </button>
+      {aberto && (
+        <div className="pres-pop" onMouseLeave={() => setAberto(false)}>
+          <div className="pres-h"><b>Uso do sistema agora</b><small>atualiza a cada 5 s</small></div>
+          {p.nivel !== 'ok' && <div className={`pres-alerta ${p.nivel}`}>Atenção: {p.motivos.join(' · ')}. O sistema pode ficar lento.</div>}
+          <div className="pres-grid">
+            <div><small>Usuários online</small><b>{p.usuarios}</b><span>{p.abas} {p.abas === 1 ? 'tela aberta' : 'telas abertas'}</span></div>
+            <div><small>Vendo vídeo ao vivo</small><b>{p.vendo_video ?? '—'}</b><span>{p.gravando ? `${p.gravando} gravando` : 'nenhuma gravação'}</span></div>
+            <div className={cor(s.cpu, 70, 90)}><small>Processador</small><b>{s.cpu ?? '—'}%</b><span>{s.nucleos} núcleos · carga {String(s.carga_1m).replace('.', ',')}</span><i style={{ width: `${s.cpu || 0}%` }} /></div>
+            <div className={cor(s.mem, 85, 92)}><small>Memória</small><b>{s.mem ?? '—'}%</b><span>de {Math.round(s.mem_total / 1073741824)} GB</span><i style={{ width: `${s.mem || 0}%` }} /></div>
+            <div className={cor(s.rede_uso, 70, 90)}><small>Rede · saindo</small><b>{mbps(s.rede_tx)}</b><span>pico 5 min {mbps(s.pico_tx)}{s.rede_limite_mbps ? ` · link ${s.rede_limite_mbps} Mbps` : ''}</span>{s.rede_uso != null && <i style={{ width: `${Math.min(100, s.rede_uso)}%` }} />}</div>
+            <div><small>Rede · chegando</small><b>{mbps(s.rede_rx)}</b><span>pico 5 min {mbps(s.pico_rx)}</span></div>
+          </div>
+          {admin && p.lista && (
+            <>
+              <div className="pres-sub">Quem está online</div>
+              <div className="pres-lista">
+                {!p.lista.length && <div className="muted">Ninguém.</div>}
+                {p.lista.map((u) => (
+                  <div key={u.usuario} className="pres-u">
+                    <div><b>{u.nome || u.usuario}</b><small>{u.usuario}{u.perfil === 'admin' ? ' · admin' : ''} · {u.ips.join(', ')}</small></div>
+                    <div className="pres-u-r"><span>{u.paginas.map((x) => TELAS[x] || x).join(', ') || '—'}</span><small>{haQuanto(u.desde)}{u.abas > 1 ? ` · ${u.abas} telas` : ''}</small></div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="pres-nota">Online = sistema aberto no navegador. Cada pessoa vendo vídeo ao vivo consome banda de saída do servidor; a câmera envia uma vez só.</div>
+        </div>
+      )}
+      </div>
+    </>
   );
 }

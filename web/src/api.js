@@ -29,6 +29,14 @@ export async function api(path, { method = 'GET', body } = {}) {
 export const media = (url) => (url ? `${url}${url.includes('?') ? '&' : '?'}token=${getToken()}` : '');
 
 /** WebSocket com reconexão. Chama onMsg({type,...}). */
+// Tela atual do usuário, enviada pelo WebSocket para a lista de "quem está online"
+let wsAtual = null;
+let ultimaPagina = null;
+export function wsPagina(path) {
+  ultimaPagina = path;
+  if (wsAtual?.readyState === 1) wsAtual.send(JSON.stringify({ type: 'pagina', path }));
+}
+
 export function connectWs(onMsg) {
   let ws;
   let stop = false;
@@ -36,6 +44,7 @@ export function connectWs(onMsg) {
   const open = () => {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}/ws?token=${getToken()}`);
+    ws.onopen = () => { wsAtual = ws; if (ultimaPagina) ws.send(JSON.stringify({ type: 'pagina', path: ultimaPagina })); };
     ws.onmessage = (m) => { try { onMsg(JSON.parse(m.data)); } catch { /* ignora */ } };
     ws.onclose = () => { if (!stop) timer = setTimeout(open, 3000); };
   };

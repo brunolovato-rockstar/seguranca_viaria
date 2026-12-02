@@ -7,8 +7,12 @@ import { config } from '../config.js';
 import { loadCatalog } from '../services/ingest.js';
 import { contadores, temModelo } from '../services/laboratorio.js';
 import { usoDisco } from '../services/disco.js';
+import { resumo as resumoPresenca } from '../services/presenca.js';
 
 export const miscRouter = express.Router();
+
+// Usuários online e carga do servidor (selo do topo)
+miscRouter.get('/presenca', async (req, res) => res.json(await resumoPresenca(req.user)));
 
 // Espaço em disco do servidor (barra lateral)
 miscRouter.get('/disco', async (req, res) => {
