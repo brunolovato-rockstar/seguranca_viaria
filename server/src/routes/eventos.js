@@ -7,13 +7,22 @@ export const eventosRouter = express.Router();
 
 const PLACA_RX = /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/;
 
-/** Lista com filtros: de, ate, camera, chave(s), excluir, placa, validacao, prf, tipo_veiculo, marca, cor, faixa, sentido, vel_min, vel_max, placa_corrigida, page, size */
+/** Lista com filtros: de, ate, hora_de, hora_ate, camera, chave(s), excluir, placa, validacao, prf, tipo_veiculo, marca, cor, faixa, sentido, vel_min, vel_max, placa_corrigida, page, size */
 eventosRouter.get('/', async (req, res) => {
   const w = [];
   const p = [];
   const f = req.query;
   if (f.de) { w.push('e.ocorrido_em >= ?'); p.push(`${f.de} 00:00:00`); }
   if (f.ate) { w.push('e.ocorrido_em <= ?'); p.push(`${f.ate} 23:59:59.999`); }
+  // faixa de horário (HH:MM), vale para cada dia do período; 22:00–05:59 atravessa a meia-noite
+  const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const hDe = HM.test(f.hora_de || '') ? `${f.hora_de}:00` : null;
+  const hAte = HM.test(f.hora_ate || '') ? `${f.hora_ate}:59.999` : null;
+  if (hDe && hAte && hDe > hAte) { w.push('(TIME(e.ocorrido_em) >= ? OR TIME(e.ocorrido_em) <= ?)'); p.push(hDe, hAte); }
+  else {
+    if (hDe) { w.push('TIME(e.ocorrido_em) >= ?'); p.push(hDe); }
+    if (hAte) { w.push('TIME(e.ocorrido_em) <= ?'); p.push(hAte); }
+  }
   if (f.camera) { w.push('e.camera_id = ?'); p.push(f.camera); }
   if (f.chave) { w.push('e.chave = ?'); p.push(f.chave); }
   const lista = (v) => String(v).split(',').map((s) => s.trim()).filter(Boolean);

@@ -5,7 +5,7 @@ import { bus } from '../App.jsx';
 import { AN_ICON, AnBadge, Head, Icon, Plate, PrfBadge, fmtDT, fmtD, fmtT, groupOf } from '../ui.jsx';
 import EventModal from '../components/EventModal.jsx';
 
-const VAZIO = { de: '', ate: '', camera: '', chaves: '', placa: '', validacao: '', prf: '',
+const VAZIO = { de: '', ate: '', hora_de: '', hora_ate: '', camera: '', chaves: '', placa: '', validacao: '', prf: '',
   tipo_veiculo: '', marca: '', cor: '', faixa: '', sentido: '', vel_min: '', vel_max: '', placa_corrigida: '' };
 const EXTRAS = ['tipo_veiculo', 'marca', 'cor', 'faixa', 'sentido', 'vel_min', 'vel_max', 'prf', 'placa_corrigida'];
 const PRF = [['aguardando', 'Aguarda validação'], ['fila', 'Aguardando coleta'], ['enviado', 'Entregue à PRF'], ['erro', 'Erro no envio'], ['na', 'Não se aplica']];
@@ -133,6 +133,18 @@ function Lista() {
         <form className="filters" onSubmit={(e) => { e.preventDefault(); setPage(1); setApplied(f); }}>
           <div className="f"><label>De</label><input type="date" value={f.de} onChange={set('de')} /></div>
           <div className="f"><label>Até</label><input type="date" value={f.ate} onChange={set('ate')} /></div>
+          <div className="f"><label title="Vale para cada dia do período. Ex.: 22:00 até 05:59 pega todas as madrugadas.">Horário{f.hora_de && f.hora_ate && f.hora_de > f.hora_ate ? <span className="muted"> · passa da meia-noite</span> : ''}</label>
+            <div className="rng hr"><input type="time" value={f.hora_de} onChange={set('hora_de')} /><span>–</span><input type="time" value={f.hora_ate} onChange={set('hora_ate')} />
+              <select className="hr-pre" value="" title="Períodos do dia" onChange={(e) => { const [a, b] = e.target.value.split('|'); setF({ ...f, hora_de: a, hora_ate: b }); }}>
+                <option value="">Atalhos</option>
+                <option value="00:00|05:59">Madrugada (00h–06h)</option>
+                <option value="06:00|11:59">Manhã (06h–12h)</option>
+                <option value="12:00|17:59">Tarde (12h–18h)</option>
+                <option value="18:00|23:59">Noite (18h–24h)</option>
+                <option value="22:00|05:59">Noite e madrugada (22h–06h)</option>
+                <option value="|">Dia todo</option>
+              </select>
+            </div></div>
           <div className="f"><label>Câmera</label><select value={f.camera} onChange={set('camera')}><option value="">Todas</option>{cams.map((c) => <option key={c.id} value={c.id}>{c.codigo} · {c.nome}</option>)}</select></div>
           <div className="f"><label>Analítico</label><FiltroAnalitico ans={ans} value={f.chaves} onChange={(v) => { setF({ ...f, chaves: v }); setApplied({ ...applied, chaves: v }); setPage(1); }} /></div>
           <div className="f"><label>Placa</label><input value={f.placa} onChange={set('placa')} placeholder="ABC1D23" style={{ width: 120 }} /></div>

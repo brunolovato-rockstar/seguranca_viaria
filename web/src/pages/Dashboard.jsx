@@ -214,7 +214,7 @@ function Calor({ heat, analiticos, onCell }) {
               return (
                 <span key={h} className={`db-hc ${v ? 'on' : ''}`} style={{ height: ch, background: v ? `color-mix(in oklab, var(--v-seq) ${p}%, var(--panel))` : undefined }}
                   onMouseMove={(e) => show(e, <><b>{a.nome}</b><div className="db-tr">{String(h).padStart(2, '0')}:00 – {String(h).padStart(2, '0')}:59<span>{fmtN(v)}</span></div></>)}
-                  onClick={() => v && onCell?.(a.chave)} />
+                  onClick={() => v && onCell?.(a.chave, h)} />
               );
             })}
           </div>
@@ -271,6 +271,7 @@ export default function Dashboard() {
   }, [aoVivo, load]);
 
   const preset = (k) => { const p = PRESETS.find((x) => x[0] === k); const [de, ate] = p[2](); setPer({ de, ate, preset: k }); };
+  const faixaHora = (h) => { const hh = String(h).padStart(2, '0'); return { hora_de: `${hh}:00`, hora_ate: `${hh}:59` }; };
   const regs = (extra = {}) => {
     const qs = new URLSearchParams({ de: per.de, ate: per.ate, ...(cam ? { camera: cam } : {}), ...extra });
     nav(`/registros?${qs}`);
@@ -327,7 +328,7 @@ export default function Dashboard() {
               right={<div className="db-leg">{GRUPOS.map(([g, nm]) => <span key={g}><i style={{ background: `var(--v-${g})` }} />{nm}</span>)}</div>}
               table={<table><thead><tr><th>{gran === 'hora' ? 'Hora' : 'Dia'}</th>{GRUPOS.map(([g, nm]) => <th key={g}>{nm}</th>)}<th>Total</th></tr></thead>
                 <tbody>{d.serie.map((s) => <tr key={s.b}><td>{rotulo(s.b, gran)}</td>{GRUPOS.map(([g]) => <td key={g}>{fmtN(s[g])}</td>)}<td><b>{fmtN(s.cond + s.moto + s.circ)}</b></td></tr>)}</tbody></table>}>
-              <Empilhadas serie={d.serie} gran={gran} onBar={(b) => (gran === 'dia' ? regs({ de: b, ate: b, chaves: semAnpr }) : regs({ chaves: semAnpr }))} />
+              <Empilhadas serie={d.serie} gran={gran} onBar={(b) => (gran === 'dia' ? regs({ de: b, ate: b, chaves: semAnpr }) : regs({ ...faixaHora(b), chaves: semAnpr }))} />
             </Card>
             <Card title="Ranking de infrações" sub="Clique para abrir os registros">
               {infr.some((a) => a.n) ? (
@@ -345,7 +346,7 @@ export default function Dashboard() {
           <Card title="Quando cada infração acontece" sub={`Analítico × hora do dia${d.periodo.dias > 1 ? ` · soma dos ${d.periodo.dias} dias` : ''} · clique numa célula para ver os registros`}
             table={<table><thead><tr><th>Analítico</th>{Array.from({ length: 24 }, (_, h) => <th key={h}>{h}h</th>)}</tr></thead>
               <tbody>{infr.filter((a) => a.n).map((a) => <tr key={a.chave}><td>{a.nome}</td>{Array.from({ length: 24 }, (_, h) => <td key={h}>{d.heat.find((x) => x.chave === a.chave && x.h === h)?.n || ''}</td>)}</tr>)}</tbody></table>}>
-            <Calor heat={d.heat} analiticos={d.analiticos} onCell={(chave) => regs({ chaves: chave })} />
+            <Calor heat={d.heat} analiticos={d.analiticos} onCell={(chave, h) => regs({ chaves: chave, ...faixaHora(h) })} />
           </Card>
 
           <div className="db-row r3">
