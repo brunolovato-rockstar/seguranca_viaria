@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback, lazy, Suspense } from 'react';
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { api, connectWs, getToken, setToken } from './api.js';
-import { Icon } from './ui.jsx';
+import { Icon, fmtBytes } from './ui.jsx';
 import logoWhite from './assets/logo_allwhite.png';
 import Login from './pages/Login.jsx';
 import AoVivo from './pages/AoVivo.jsx';
@@ -136,6 +136,7 @@ function Shell() {
         <L to="/diagnostico" icon="pulse">Diagnóstico</L>
         <L to="/log-acesso" icon="log">Log de Acesso</L>
         {user.perfil === 'admin' && <L to="/usuarios" icon="users">Usuários</L>}
+        <DiscoLateral />
       </nav>
       <main>
         <Routes>
@@ -154,6 +155,50 @@ function Shell() {
           <Route path="*" element={<Navigate to="/ao-vivo" replace />} />
         </Routes>
       </main>
+    </div>
+  );
+}
+
+/** Espaço em disco do servidor no rodapé da barra lateral: quanto o sistema ocupa e quanto sobra. */
+function DiscoLateral() {
+  const [d, setD] = useState(null);
+  const nav = useNavigate();
+  useEffect(() => {
+    let vivo = true;
+    const ler = () => api('/disco').then((r) => vivo && setD(r)).catch(() => {});
+    ler();
+    const t = setInterval(ler, 60000);
+    const on = (e) => { if (e.detail?.gravacao?.status !== 'gravando') ler(); }; // concluída, com erro ou excluída
+    bus.addEventListener('gravacao', on);
+    return () => { vivo = false; clearInterval(t); bus.removeEventListener('gravacao', on); };
+  }, []);
+  if (!d) return null;
+  const s = d.sistema || {};
+  const partes = [
+    { k: 'grav', nome: 'Gravações', v: s.gravacoes },
+    { k: 'img', nome: 'Fotos dos registros', v: s.imagens },
+    { k: 'db', nome: 'Banco de dados', v: s.banco },
+  ];
+  const doSistema = partes.reduce((a, p) => a + (p.v || 0), 0) + (s.logs || 0);
+  const outros = Math.max(0, d.usado - doSistema);
+  const pct = (v) => `${Math.max(0, Math.min(100, (v / d.total) * 100))}%`;
+  const usoPct = Math.round((d.usado / d.total) * 100);
+  const nivel = d.livre < d.min_livre || usoPct >= 95 ? 'bad' : usoPct >= 85 ? 'warn' : 'ok';
+  const dica = `Disco do servidor: ${fmtBytes(d.usado)} usados de ${fmtBytes(d.total)} (${usoPct}%) · ${fmtBytes(d.livre)} livres\n`
+    + partes.map((p) => `${p.nome}: ${fmtBytes(p.v)}`).join('\n') + `\nOutros (sistema operacional e demais arquivos): ${fmtBytes(outros)}`;
+  return (
+    <div className={`disco disco-${nivel}`} title={dica} role="button" tabIndex={0} onClick={() => nav('/gravacoes')}>
+      <div className="disco-h"><Icon n="disk" /><span>Armazenamento</span><b>{usoPct}%</b></div>
+      <div className="disco-bar">
+        {partes.map((p) => <i key={p.k} className={`dk-${p.k}`} style={{ width: pct(p.v || 0) }} />)}
+        <i className="dk-out" style={{ width: pct(outros) }} />
+      </div>
+      <div className="disco-txt"><b>{fmtBytes(d.livre)}</b> livres de {fmtBytes(d.total)}</div>
+      <ul className="disco-leg">
+        {partes.map((p) => <li key={p.k}><i className={`dk-${p.k}`} />{p.nome}<span>{p.v == null ? 'calculando…' : fmtBytes(p.v)}</span></li>)}
+        <li><i className="dk-out" />Outros<span>{fmtBytes(outros)}</span></li>
+      </ul>
+      {nivel === 'bad' && <div className="disco-alerta">Pouco espaço: novas gravações podem ser recusadas.</div>}
     </div>
   );
 }

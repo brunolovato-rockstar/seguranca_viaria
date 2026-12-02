@@ -6,8 +6,14 @@ import { getCaptura, setCaptura, getStatus } from '../services/cameraManager.js'
 import { config } from '../config.js';
 import { loadCatalog } from '../services/ingest.js';
 import { contadores, temModelo } from '../services/laboratorio.js';
+import { usoDisco } from '../services/disco.js';
 
 export const miscRouter = express.Router();
+
+// Espaço em disco do servidor (barra lateral)
+miscRouter.get('/disco', async (req, res) => {
+  try { res.json(await usoDisco()); } catch (e) { res.status(500).json({ erro: `Não foi possível ler o disco: ${e.message}` }); }
+});
 
 miscRouter.get('/captura', (req, res) => res.json({ ativa: getCaptura() }));
 miscRouter.post('/captura', async (req, res) => {

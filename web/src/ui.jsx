@@ -1,5 +1,6 @@
 // Peças visuais compartilhadas: ícones, placa, etiqueta de analítico, datas.
 const P = {
+  disk: <><rect x="3" y="4" width="18" height="7" rx="1.5" /><rect x="3" y="13" width="18" height="7" rx="1.5" /><path d="M7 7.5h.01M7 16.5h.01" /></>,
   live: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9l5 3-5 3z" /></>,
   capture: <><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="2" /><path d="M21 16l-5-5-8 8" /></>,
   records: <><path d="M5 3h10l4 4v14H5z" /><path d="M9 11h6M9 15h6M9 7h3" /></>,
