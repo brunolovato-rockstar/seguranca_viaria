@@ -980,3 +980,11 @@ a.btn { text-decoration: none; color: inherit; }
 .pres-u small { display: block; color: var(--dim); font-size: 11.5px; }
 .pres-u-r { text-align: right; }
 .pres-nota { margin-top: 10px; font-size: 11.5px; color: var(--dim); }
+/* Mapa: câmeras no mesmo lugar abertas em leque — traço e ponto mostram onde a câmera está de fato */
+.mk-leque::after { content: ''; position: absolute; bottom: 21px; height: 2px; background: rgba(15,23,32,.75); left: calc(50% - max(var(--dx), 0px)); width: max(var(--dx), calc(var(--dx) * -1)); pointer-events: none; }
+.mk-leque::before { content: ''; position: absolute; bottom: 17px; left: calc(50% - var(--dx) - 5px); width: 10px; height: 10px; border-radius: 50%; background: #0F7BE0; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(15,23,32,.6); pointer-events: none; }
+.mapboxgl-marker.mk:hover, .mapboxgl-marker.mk.sel { z-index: 2; }
+.mv-h { gap: 4px; }
+.mv-h .live-dot { white-space: nowrap; flex: none; padding: 3px 6px; font-size: 10px; gap: 5px; }
+.mv-h button { flex: none; padding: 0 5px; }
+.mv-h select { flex: none; min-width: 72px; }

@@ -6,7 +6,7 @@ import 'mapbox-gl/dist/mapbox-gl.css';
 import { api, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
 import { AN_ICON, AnBadge, Head, Icon, Plate, fmtT, groupOf } from '../ui.jsx';
-import { LiveImage } from './AoVivo.jsx';
+import { LiveImage, LiveVideo } from './AoVivo.jsx';
 import EventModal from '../components/EventModal.jsx';
 import { fmtKm, fmtTempo, fmtVel, nivel, tracadoOk } from './VelocidadeMedia.jsx';
 
@@ -213,10 +213,11 @@ function Contador({ a, n }) {
 /** Janela de vídeo que o usuário arrasta e redimensiona sobre o mapa. */
 function VideoFlutuante({ cam, cams, setCamId, area, onClose }) {
   const [pos, setPos] = useState(() => lerLS('sv_map_vid', { x: 16, y: null, w: 360, h: 230 }));
-  const [modo, setModo] = useState('snapshot');
+  const [modo, setModo] = useState(() => lerLS('sv_map_vid_modo', 'snapshot'));
   const box = useRef(null);
   const drag = useRef(null);
   useEffect(() => { localStorage.setItem('sv_map_vid', JSON.stringify(pos)); }, [pos]);
+  useEffect(() => { localStorage.setItem('sv_map_vid_modo', JSON.stringify(modo)); }, [modo]);
   // guarda o tamanho quando o usuário redimensiona pelo canto
   useEffect(() => {
     if (!box.current) return undefined;
@@ -255,9 +256,10 @@ function VideoFlutuante({ cam, cams, setCamId, area, onClose }) {
         </select>
         <button className={modo === 'snapshot' ? 'on' : ''} onClick={() => setModo('snapshot')}>Snapshot</button>
         <button className={modo === 'mjpeg' ? 'on' : ''} onClick={() => setModo('mjpeg')}>MJPEG</button>
+        <button className={modo === 'video' ? 'on' : ''} onClick={() => setModo('video')} title="Vídeo RTSP pelo go2rtc">Vídeo</button>
         <button className="mv-x" onClick={onClose} title="Fechar vídeo" aria-label="Fechar vídeo">✕</button>
       </div>
-      <div className="video mv-v">{cam ? <LiveImage cam={cam} modo={modo} fps={2} /> : <div className="msg">Nenhuma câmera.</div>}</div>
+      <div className="video mv-v">{!cam ? <div className="msg">Nenhuma câmera.</div> : modo === 'video' ? <LiveVideo cam={cam} /> : <LiveImage cam={cam} modo={modo} fps={2} />}</div>
     </div>
   );
 }
@@ -490,6 +492,29 @@ export default function Mapa() {
       paintMarker(mk.getElement(), { ...c, sat: sat[c.id] }, c.id === sel);
     }
     for (const [id, mk] of marks.current) if (!vivos.has(id)) { mk.remove(); marks.current.delete(id); }
+    // câmeras no mesmo lugar (ou quase, no zoom atual): abre em leque, lado a lado, para dar para clicar em cada uma
+    const espalhar = () => {
+      const itens = noMapa.filter((c) => marks.current.has(c.id))
+        .map((c) => ({ c, p: m.project([c.longitude, c.latitude]) }))
+        .sort((x, y) => String(x.c.codigo).localeCompare(String(y.c.codigo)));
+      const feitos = new Set();
+      for (const a of itens) {
+        if (feitos.has(a.c.id)) continue;
+        const grupo = itens.filter((b) => !feitos.has(b.c.id) && Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y) < 44);
+        grupo.forEach((b, i) => {
+          feitos.add(b.c.id);
+          const dx = Math.round((i - (grupo.length - 1) / 2) * 68);
+          const mk = marks.current.get(b.c.id);
+          mk.setOffset([dx, 21]);
+          const el = mk.getElement();
+          el.style.setProperty('--dx', `${dx}px`);
+          el.classList.toggle('mk-leque', dx !== 0);
+        });
+      }
+    };
+    espalhar();
+    m.on('zoom', espalhar);
+    return () => { m.off('zoom', espalhar); };
   }, [noMapa, sel, sat]);
 
   // pulso no marcador quando chega detecção

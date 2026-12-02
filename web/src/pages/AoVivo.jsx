@@ -20,7 +20,7 @@ export function LiveVideo({ cam }) {
   return (
     <>
       <iframe title="Vídeo ao vivo" src={`${v.go2rtc_url}/stream.html?src=${encodeURIComponent(v.stream)}&mode=${encodeURIComponent(v.modo || 'mse')}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }} allow="autoplay; fullscreen" />
-      <div className="ov bl"><span className="chip">Vídeo RTSP · go2rtc ({(v.modo || 'mse').includes('webrtc') ? 'WebRTC' : 'MSE'})</span></div>
+      <div className="ov bl"><span className="chip">Vídeo RTSP</span></div>
     </>
   );
 }
