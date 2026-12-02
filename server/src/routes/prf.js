@@ -1,0 +1,188 @@
+// API de integração com a PRF (v1): a PRF consulta por GET as infrações já validadas por um agente.
+// Acesso por token próprio (não é login de usuário): Authorization: Bearer <token>, gerado em Sistema → Integração PRF.
+// Dicionário de dados: docs/Dicionario_Integracao_PRF_v1.1.pdf
+import express from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { q, one } from '../db.js';
+import { config } from '../config.js';
+
+export const prfRouter = express.Router();
+const VERSAO = '1.1';
+
+export const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+
+// ---------- formatos ----------
+const TZ_MS = 3 * 3600 * 1000; // Brasília, -03:00 (sem horário de verão)
+function iso(d, ms = false) {
+  if (!d) return null;
+  const s = new Date(new Date(d).getTime() - TZ_MS).toISOString();
+  return (ms ? s.slice(0, 23) : s.slice(0, 19)) + '-03:00';
+}
+const TIPOS = { 'passenger car': 'Passeio', passengercar: 'Passeio', car: 'Passeio', motorcycle: 'Motocicleta', motorbike: 'Motocicleta', truck: 'Caminhão',
+  'large truck': 'Caminhão', bus: 'Ônibus', 'pickup': 'Caminhonete', 'pickup truck': 'Caminhonete', suv: 'SUV', van: 'Van', 'non-motor': 'Não motorizado' };
+const CORES = { white: 'Branco', black: 'Preto', silver: 'Prata', gray: 'Cinza', grey: 'Cinza', red: 'Vermelho', blue: 'Azul', green: 'Verde', yellow: 'Amarelo',
+  brown: 'Marrom', orange: 'Laranja', purple: 'Roxo', pink: 'Rosa', gold: 'Dourado', beige: 'Bege' };
+const traduz = (mapa, v) => (v == null || v === '' ? null : mapa[String(v).trim().toLowerCase()] || v);
+const num = (v) => (v == null ? null : Number(v));
+
+// ---------- autenticação por token ----------
+async function exigeToken(req, res, next) {
+  const h = req.headers.authorization || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+  if (!token) { res.set('WWW-Authenticate', 'Bearer'); return res.status(401).json({ erro: 'Envie o token no cabeçalho Authorization: Bearer <token>.' }); }
+  const t = await one('SELECT id, nome FROM api_tokens WHERE token_hash=? AND revogado_em IS NULL', [hashToken(token)]);
+  if (!t) { res.set('WWW-Authenticate', 'Bearer error="invalid_token"'); return res.status(401).json({ erro: 'Token inválido ou revogado.' }); }
+  req.apiToken = t;
+  req.t0 = Date.now();
+  q('UPDATE api_tokens SET ultimo_uso=NOW(), ultimo_ip=?, consultas=consultas+1 WHERE id=?', [req.ip, t.id]).catch(() => {});
+  return next();
+}
+function registrar(req, qtd, status = 200) {
+  q('INSERT INTO api_log (token_id, ip, rota, qtd, status, ms) VALUES (?,?,?,?,?,?)',
+    [req.apiToken?.id || null, req.ip, req.originalUrl.slice(0, 250), qtd, status, Date.now() - (req.t0 || Date.now())]).catch(() => {});
+}
+const envolve = (fn) => async (req, res) => {
+  try { await fn(req, res); } catch (e) { console.error('[api-prf]', e); registrar(req, 0, 500); res.status(500).json({ erro: 'Erro interno. Tente de novo em instantes.' }); }
+};
+
+prfRouter.use(exigeToken);
+
+// ---------- consulta ----------
+const SELECT = `
+  SELECT e.id, e.chave, a.nome AS analitico_nome, e.ocorrido_em, e.placa, e.placa_ocr, e.tipo_veiculo, e.marca, e.modelo, e.cor_veiculo,
+         e.velocidade, e.faixa, e.sentido, e.dados, e.validado_em, e.prf_fila_em, e.status_prf,
+         c.codigo AS camera, c.rodovia, c.km, c.pista, c.latitude, c.longitude, c.limite_kmh,
+         u.usuario AS validado_por
+    FROM eventos e
+    JOIN analiticos a ON a.chave = e.chave AND a.infracao = 1
+    LEFT JOIN cameras c ON c.id = e.camera_id
+    LEFT JOIN usuarios u ON u.id = e.validado_por
+   WHERE e.status_validacao = 'validado' AND e.status_prf IN ('fila','enviado') AND e.prf_fila_em IS NOT NULL`;
+
+async function montar(req, rows) {
+  if (!rows.length) return [];
+  const imgs = await q(`SELECT evento_id, id FROM evento_imagens WHERE evento_id IN (${rows.map(() => '?').join(',')})
+                        ORDER BY evento_id, FIELD(tipo,'evento','composta','placa'), id`, rows.map((r) => r.id));
+  const porEv = new Map();
+  for (const i of imgs) { if (!porEv.has(i.evento_id)) porEv.set(i.evento_id, []); porEv.get(i.evento_id).push(i); }
+  const base = `${req.protocol}://${req.get('host')}/api/prf/v1/registros`;
+  return rows.map((r) => {
+    let d = r.dados;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch { d = null; } }
+    const vm = d?.vel_media;
+    return {
+      id: r.id,
+      analitico: r.chave,
+      analitico_nome: r.analitico_nome,
+      ocorrido_em: iso(r.ocorrido_em),
+      placa: r.placa || null,
+      placa_corrigida: !!r.placa_ocr,
+      placa_ocr: r.placa_ocr && r.placa_ocr !== 'NAO_LIDA' ? r.placa_ocr : null,
+      veiculo_tipo: traduz(TIPOS, r.tipo_veiculo),
+      veiculo_marca: r.marca || null,
+      veiculo_modelo: r.modelo || null,
+      veiculo_cor: traduz(CORES, r.cor_veiculo),
+      velocidade_kmh: r.velocidade == null ? null : Math.round(Number(r.velocidade)),
+      limite_kmh: vm ? num(vm.limite_kmh) : (['velocidade', 'devagar'].includes(r.chave) ? num(r.limite_kmh) : null),
+      faixa: r.faixa == null ? null : Number(r.faixa),
+      camera: r.camera,
+      rodovia: r.rodovia || null,
+      km: num(r.km),
+      sentido: r.pista || null,
+      latitude: num(r.latitude),
+      longitude: num(r.longitude),
+      velocidade_media: vm ? {
+        trecho: vm.trecho_nome,
+        distancia_m: num(vm.distancia_m),
+        tempo_s: num(vm.tempo_s),
+        velocidade_kmh: num(vm.velocidade),
+        limite_kmh: num(vm.limite_kmh),
+        tolerancia_kmh: num(vm.tolerancia_kmh),
+        entrada: { camera: vm.entrada?.camera_codigo, passou_em: iso(vm.entrada?.em) },
+        saida: { camera: vm.saida?.camera_codigo, passou_em: iso(vm.saida?.em) },
+      } : null,
+      validado_por: r.validado_por || null,
+      validado_em: iso(r.validado_em),
+      liberado_em: iso(r.prf_fila_em, true),
+      reenvio: !!(r.status_prf === 'fila' && r.jaEntregue),
+      imagens: (porEv.get(r.id) || []).map((_, n) => `${base}/${r.id}/imagens/${n + 1}.jpg`),
+    };
+  });
+}
+
+/** Marca como entregue à PRF e registra no histórico do registro. */
+async function marcarEntregues(req, rows) {
+  const novos = rows.filter((r) => r.status_prf === 'fila').map((r) => r.id);
+  if (!novos.length) return;
+  await q(`UPDATE eventos SET status_prf='enviado' WHERE status_prf='fila' AND id IN (${novos.map(() => '?').join(',')})`, novos);
+  const det = `Coletado pela API (token "${req.apiToken.nome}", IP ${req.ip})`;
+  for (const id of novos) await q("INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?, 'sistema', 'Entregue à PRF', ?)", [id, det]);
+}
+
+prfRouter.get('/status', (req, res) => {
+  registrar(req, 0);
+  res.json({ ok: true, versao: VERSAO, servidor_em: iso(new Date(), true), token: req.apiToken.nome });
+});
+
+prfRouter.get('/analiticos', envolve(async (req, res) => {
+  const rows = await q('SELECT chave AS codigo, nome FROM analiticos WHERE infracao=1 ORDER BY nome');
+  registrar(req, rows.length);
+  res.json({ analiticos: rows });
+}));
+
+prfRouter.get('/registros', envolve(async (req, res) => {
+  let desde = new Date(0);
+  if (req.query.desde) {
+    const t = Date.parse(String(req.query.desde).replace(' ', '+')); // "+" vira espaço quando não é codificado na URL
+    if (Number.isNaN(t)) { registrar(req, 0, 400); return res.status(400).json({ erro: 'desde inválido. Use ISO 8601, ex.: 2026-11-24T00:00:00-03:00' }); }
+    desde = new Date(t);
+  }
+  const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 100, 1), 500);
+  // folga de 2 s: uma validação gravando neste instante não fica para trás do "proximo" desta resposta
+  const MADURO = 'AND e.prf_fila_em <= NOW(3) - INTERVAL 2 SECOND';
+  let rows = await q(`${SELECT} ${MADURO} AND e.prf_fila_em > ? ORDER BY e.prf_fila_em, e.id LIMIT ?`, [desde, limite]);
+  if (rows.length === limite) { // não parte um mesmo instante entre duas páginas
+    const ult = rows[rows.length - 1];
+    const resto = await q(`${SELECT} ${MADURO} AND e.prf_fila_em = ? AND e.id > ? ORDER BY e.id`, [ult.prf_fila_em, ult.id]);
+    rows = rows.concat(resto);
+  }
+  if (rows.length) {
+    const ids = rows.map((r) => r.id);
+    const ja = await q(`SELECT DISTINCT evento_id FROM evento_log WHERE acao='Entregue à PRF' AND evento_id IN (${ids.map(() => '?').join(',')})`, ids);
+    const s = new Set(ja.map((x) => x.evento_id));
+    for (const r of rows) r.jaEntregue = s.has(r.id);
+  }
+  const registros = await montar(req, rows);
+  const proximo = rows.length ? iso(rows[rows.length - 1].prf_fila_em, true) : (req.query.desde ? iso(desde, true) : null);
+  const restantes = await one(`SELECT COUNT(*) n FROM (${SELECT} ${MADURO} AND e.prf_fila_em > ?) x`, [rows.length ? rows[rows.length - 1].prf_fila_em : desde]);
+  await marcarEntregues(req, rows);
+  registrar(req, registros.length);
+  res.json({ total: registros.length, proximo, ha_mais: Number(restantes.n) > 0, registros });
+}));
+
+prfRouter.get('/registros/:id(\\d+)', envolve(async (req, res) => {
+  const rows = await q(`${SELECT} AND e.id = ?`, [Number(req.params.id)]);
+  if (!rows.length) { registrar(req, 0, 404); return res.status(404).json({ erro: 'Registro não encontrado ou ainda não validado.' }); }
+  const [r] = await montar(req, rows);
+  registrar(req, 1);
+  res.json(r);
+}));
+
+prfRouter.get('/registros/:id(\\d+)/imagens/:n(\\d+).jpg', envolve(async (req, res) => {
+  const ok = await one(`SELECT e.id FROM eventos e JOIN analiticos a ON a.chave=e.chave AND a.infracao=1
+                        WHERE e.id=? AND e.status_validacao='validado' AND e.status_prf IN ('fila','enviado')`, [Number(req.params.id)]);
+  const imgs = ok ? await q("SELECT caminho FROM evento_imagens WHERE evento_id=? ORDER BY FIELD(tipo,'evento','composta','placa'), id", [ok.id]) : [];
+  const img = imgs[Number(req.params.n) - 1];
+  const arq = img && path.resolve(config.storageDir, img.caminho);
+  if (!arq || !arq.startsWith(path.resolve(config.storageDir) + path.sep) || !fs.existsSync(arq)) {
+    registrar(req, 0, 404);
+    return res.status(404).json({ erro: 'Imagem não encontrada.' });
+  }
+  registrar(req, 1);
+  res.type('image/jpeg').set('Cache-Control', 'private, max-age=86400');
+  fs.createReadStream(arq).pipe(res);
+}));
+
+prfRouter.use((req, res) => res.status(404).json({ erro: 'Rota não existe. Veja /api/prf/v1/registros no dicionário de dados.' }));

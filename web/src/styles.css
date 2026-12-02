@@ -988,3 +988,22 @@ a.btn { text-decoration: none; color: inherit; }
 .mv-h .live-dot { white-space: nowrap; flex: none; padding: 3px 6px; font-size: 10px; gap: 5px; }
 .mv-h button { flex: none; padding: 0 5px; }
 .mv-h select { flex: none; min-width: 72px; }
+/* Integração PRF */
+.int-como { margin-bottom: 16px; }
+.int-como-b { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding: 14px 16px; }
+.int-como ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.int-como ol b { color: var(--text); }
+.int-como code, .int-tok code, .int-url code { font-family: var(--fm); font-size: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; color: var(--text); }
+.int-url { display: flex; flex-direction: column; gap: 4px; }
+.int-url small { font-size: 11.5px; color: var(--dim); margin-top: 4px; }
+.int-url > div { display: flex; gap: 8px; align-items: center; }
+.int-url > div code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; }
+.int-sec { margin-bottom: 16px; }
+.int-rev td { opacity: .55; }
+.int-rota { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.int-tok { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.int-tok label { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 6px; }
+.int-tok-v { display: flex; gap: 8px; align-items: flex-start; }
+.int-tok-v code { flex: 1; min-width: 0; word-break: break-all; padding: 7px 9px !important; line-height: 1.45; }
+.int-aviso { font-size: 12.5px; color: var(--warn); background: var(--warn-bg); padding: 8px 10px; border-radius: 4px; }
+@media (max-width: 1100px) { .int-como-b { grid-template-columns: 1fr; } }

@@ -46,6 +46,14 @@ await addEnum('eventos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','i
 await addEnum('eventos_brutos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','itscam') NOT NULL");
 await addCol('analiticos', 'execucao', "ENUM('camera','servidor') NOT NULL DEFAULT 'camera'");
 await addCol('analiticos', 'gatilho', 'VARCHAR(300) NULL');
+// Integração PRF: momento em que o registro ficou disponível para a API (validação ou reenvio após correção)
+await addCol('eventos', 'prf_fila_em', 'DATETIME(3) NULL');
+{
+  const [[ix]] = await conn.query("SELECT COUNT(*) n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=? AND TABLE_NAME='eventos' AND INDEX_NAME='ix_ev_prf_fila'", [name]);
+  if (!ix.n) { await conn.query('ALTER TABLE eventos ADD INDEX ix_ev_prf_fila (prf_fila_em)'); console.log('→ Índice eventos.ix_ev_prf_fila criado'); }
+  const [r] = await conn.query("UPDATE eventos SET prf_fila_em = COALESCE(validado_em, recebido_em) WHERE prf_fila_em IS NULL AND status_prf IN ('fila','enviado')");
+  if (r.affectedRows) console.log(`→ ${r.affectedRows} registro(s) já validados liberados para a API da PRF`);
+}
 
 console.log('→ Analíticos e códigos (db/seed.sql)');
 await conn.query(fs.readFileSync(path.join(dbDir, 'seed.sql'), 'utf8'));

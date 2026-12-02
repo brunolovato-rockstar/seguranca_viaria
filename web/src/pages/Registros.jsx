@@ -8,7 +8,7 @@ import EventModal from '../components/EventModal.jsx';
 const VAZIO = { de: '', ate: '', camera: '', chaves: '', placa: '', validacao: '', prf: '',
   tipo_veiculo: '', marca: '', cor: '', faixa: '', sentido: '', vel_min: '', vel_max: '', placa_corrigida: '' };
 const EXTRAS = ['tipo_veiculo', 'marca', 'cor', 'faixa', 'sentido', 'vel_min', 'vel_max', 'prf', 'placa_corrigida'];
-const PRF = [['aguardando', 'Aguarda validação'], ['fila', 'Na fila'], ['enviado', 'Enviado'], ['erro', 'Erro no envio'], ['na', 'Não se aplica']];
+const PRF = [['aguardando', 'Aguarda validação'], ['fila', 'Aguardando coleta'], ['enviado', 'Entregue à PRF'], ['erro', 'Erro no envio'], ['na', 'Não se aplica']];
 
 const Opc = ({ lista, todos = 'Todos' }) => <><option value="">{todos}</option>{(lista || []).map((o) => <option key={o.v} value={o.v}>{o.v} ({o.n})</option>)}</>;
 

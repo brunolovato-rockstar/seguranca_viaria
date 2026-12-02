@@ -72,8 +72,8 @@ eventosRouter.post('/:id/validar', async (req, res) => {
   await q('INSERT INTO evento_log (evento_id, usuario_id, usuario_txt, acao, detalhe) VALUES (?,?,?,?,?)',
     [e.id, req.user.id, req.user.usuario, 'Validado', 'Assinatura registrada']);
   if (e.status_prf === 'aguardando') {
-    await q("UPDATE eventos SET status_prf='fila' WHERE id=?", [e.id]);
-    await q("INSERT INTO evento_log (evento_id, usuario_txt, acao) VALUES (?, 'sistema', 'Entrou na fila de envio à PRF')", [e.id]);
+    await q("UPDATE eventos SET status_prf='fila', prf_fila_em=NOW(3) WHERE id=?", [e.id]);
+    await q("INSERT INTO evento_log (evento_id, usuario_txt, acao) VALUES (?, 'sistema', 'Disponível para a PRF (API)')", [e.id]);
   }
   const full = await getEvento(e.id, { withLog: true });
   broadcast('evento_atualizado', { evento: full });
@@ -91,7 +91,7 @@ eventosRouter.post('/:id/placa', async (req, res) => {
   await q('INSERT INTO evento_log (evento_id, usuario_id, usuario_txt, acao, detalhe, motivo) VALUES (?,?,?,?,?,?)',
     [e.id, req.user.id, req.user.usuario, 'Placa corrigida', `${e.placa || 'não lida'} → ${placa}`, motivo]);
   if (e.status_prf === 'enviado') {
-    await q("UPDATE eventos SET status_prf='fila' WHERE id=?", [e.id]);
+    await q("UPDATE eventos SET status_prf='fila', prf_fila_em=NOW(3) WHERE id=?", [e.id]);
     await q("INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?, 'sistema', 'Reenvio à PRF agendado', 'Registro alterado após o envio')", [e.id]);
   }
   const full = await getEvento(e.id, { withLog: true });

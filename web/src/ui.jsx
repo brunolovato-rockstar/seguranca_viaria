@@ -100,7 +100,7 @@ export function ago(t) {
   return h < 24 ? `há ${h} h` : `há ${Math.round(h / 24)} d`;
 }
 
-export const PRF = { na: ['st-mute', 'Não se aplica'], aguardando: ['st-mute', 'Aguarda validação'], fila: ['st-warn', 'Na fila'], enviado: ['st-ok', 'Enviado'], erro: ['st-bad', 'Erro no envio'] };
+export const PRF = { na: ['st-mute', 'Não se aplica'], aguardando: ['st-mute', 'Aguarda validação'], fila: ['st-warn', 'Aguardando coleta'], enviado: ['st-ok', 'Entregue à PRF'], erro: ['st-bad', 'Erro no envio'] };
 export const PrfBadge = ({ s }) => <span className={`badge ${(PRF[s] || PRF.na)[0]}`}>{(PRF[s] || PRF.na)[1]}</span>;
 
 export const Head = ({ crumb, title, children }) => (

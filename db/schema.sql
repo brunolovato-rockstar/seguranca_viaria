@@ -118,10 +118,12 @@ CREATE TABLE IF NOT EXISTS eventos (
   validado_por     INT UNSIGNED NULL,
   validado_em      DATETIME     NULL,
   status_prf       ENUM('na','aguardando','fila','enviado','erro') NOT NULL DEFAULT 'aguardando',
+  prf_fila_em      DATETIME(3)  NULL,              -- quando ficou disponível para a API da PRF
   INDEX ix_ev_data (ocorrido_em),
   INDEX ix_ev_camera (camera_id, ocorrido_em),
   INDEX ix_ev_placa (placa),
   INDEX ix_ev_val (status_validacao),
+  INDEX ix_ev_prf_fila (prf_fila_em),
   CONSTRAINT fk_ev_camera FOREIGN KEY (camera_id) REFERENCES cameras(id) ON DELETE SET NULL,
   CONSTRAINT fk_ev_analitico FOREIGN KEY (chave) REFERENCES analiticos(chave) ON DELETE SET NULL,
   CONSTRAINT fk_ev_validador FOREIGN KEY (validado_por) REFERENCES usuarios(id) ON DELETE SET NULL
@@ -290,4 +292,33 @@ CREATE TABLE IF NOT EXISTS gravacoes (
   erro         VARCHAR(300) NULL,
   KEY idx_grav_cam (camera_id, inicio),
   KEY idx_grav_inicio (inicio)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Integração PRF: tokens de acesso à API (/api/prf/v1). No banco fica só o hash do token.
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  nome        VARCHAR(80)  NOT NULL,
+  prefixo     VARCHAR(12)  NOT NULL,              -- início do token, para reconhecer na tela
+  token_hash  CHAR(64)     NOT NULL UNIQUE,       -- SHA-256
+  criado_por  INT UNSIGNED NULL,
+  criado_em   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ultimo_uso  DATETIME     NULL,
+  ultimo_ip   VARCHAR(45)  NULL,
+  consultas   INT UNSIGNED NOT NULL DEFAULT 0,
+  revogado_em DATETIME     NULL,
+  CONSTRAINT fk_tok_usuario FOREIGN KEY (criado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Consultas feitas pela API da PRF
+CREATE TABLE IF NOT EXISTS api_log (
+  id       BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  token_id INT UNSIGNED NULL,
+  em       DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  ip       VARCHAR(45)  NULL,
+  rota     VARCHAR(255) NOT NULL,
+  qtd      INT UNSIGNED NOT NULL DEFAULT 0,
+  status   SMALLINT UNSIGNED NOT NULL DEFAULT 200,
+  ms       INT UNSIGNED NULL,
+  INDEX ix_apilog_em (em),
+  CONSTRAINT fk_apilog_token FOREIGN KEY (token_id) REFERENCES api_tokens(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

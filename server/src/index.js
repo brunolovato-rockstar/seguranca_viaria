@@ -14,6 +14,8 @@ import { sistemaRouter } from './routes/sistema.js';
 import { trechosRouter } from './routes/trechos.js';
 import { satRouter } from './routes/sat.js';
 import { gravacoesRouter } from './routes/gravacoes.js';
+import { prfRouter } from './routes/prf.js';
+import { integracaoRouter } from './routes/integracao.js';
 import { iniciarGravacoes } from './services/gravacao.js';
 import { iniciarLimpezaSat } from './services/sat.js';
 import { iniciarLimpeza } from './services/velocidadeMedia.js';
@@ -41,6 +43,8 @@ app.get('/api/health', async (req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true, db: 'ok' }); } catch (e) { res.status(500).json({ ok: false, db: e.message }); }
 });
 app.use('/api/auth', authRouter);
+app.use('/api/prf/v1', prfRouter); // API da PRF: token próprio (não usa login)
+app.use('/api/integracao', requireAuth, integracaoRouter);
 app.use('/api/cameras', requireAuth, camerasRouter);
 app.use('/api/eventos', requireAuth, eventosRouter);
 app.use('/api/dashboard', requireAuth, dashboardRouter);
