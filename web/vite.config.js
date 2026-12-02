@@ -11,6 +11,7 @@ export default defineConfig({
       '/media': 'http://localhost:3001',
       '/itscam': 'http://localhost:3001', // ITSCAM (Cliente REST) enviando pelo endereço do Vite
       '/ws': { target: 'ws://localhost:3001', ws: true },
+      '/go2rtc': { target: 'http://localhost:3001', ws: true }, // player do vídeo ao vivo
     },
   },
 });

@@ -18,6 +18,7 @@ import { iniciarLimpeza } from './services/velocidadeMedia.js';
 import { itsapiRouter } from './dahua/itsapi.js';
 import { itscamRouter } from './pumatronix/itscam.js';
 import { attachWs } from './ws.js';
+import { go2rtcHttp } from './services/videoProxy.js';
 import { startAll } from './services/cameraManager.js';
 import { loadCatalog } from './services/ingest.js';
 
@@ -30,6 +31,8 @@ app.set('trust proxy', true);
 app.use('/NotificationInfo', itsapiRouter);
 // ITSCAM Pumatronix (Cliente REST API) — a chave na URL identifica a câmera
 app.use('/itscam', itscamRouter);
+// Player do vídeo ao vivo (go2rtc) pela mesma porta do site — cookie de vídeo, sem JWT no cabeçalho
+app.use('/go2rtc', go2rtcHttp);
 
 app.use(express.json({ limit: '2mb' }));
 app.get('/api/health', async (req, res) => {
@@ -49,7 +52,7 @@ app.use('/media', requireAuth, express.static(config.storageDir, { maxAge: '7d' 
 const webDist = path.resolve(config.root, '../web/dist');
 if (fs.existsSync(webDist)) {
   app.use(express.static(webDist));
-  app.get(/^\/(?!api|media|ws|NotificationInfo|itscam).*/, (req, res) => res.sendFile(path.join(webDist, 'index.html')));
+  app.get(/^\/(?!api|media|ws|go2rtc|NotificationInfo|itscam).*/, (req, res) => res.sendFile(path.join(webDist, 'index.html')));
 }
 
 app.use((err, req, res, next) => {

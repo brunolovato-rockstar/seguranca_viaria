@@ -1,5 +1,5 @@
 // Ao Vivo pela API da câmera: snapshots em sequência (padrão) ou MJPEG, e detecções chegando ao lado.
-// (Vídeo RTSP → WebRTC fica para a fase 3, quando a porta 554 estiver acessível.)
+// Vídeo RTSP: o go2rtc roda no servidor e o player passa pelo próprio site em /go2rtc (modo MSE).
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, getToken, media } from '../api.js';
@@ -15,12 +15,12 @@ export function LiveVideo({ cam }) {
   }, [cam?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!v) return <div className="msg">Conectando ao vídeo…</div>;
   if (!v.disponivel) return (
-    <div className="msg"><b>Vídeo RTSP indisponível</b>{v.motivo}<br /><small>Para vídeo: túnel da porta 554 da câmera + go2rtc rodando (veja README). Enquanto isso, use Snapshot ou MJPEG.</small></div>
+    <div className="msg"><b>Vídeo RTSP indisponível</b>{v.motivo}<br /><small>Para vídeo: go2rtc instalado no servidor (deploy/linux/instalar-go2rtc.sh) e a porta RTSP (554) da câmera alcançável por ele. Enquanto isso, use Snapshot ou MJPEG.</small></div>
   );
   return (
     <>
-      <iframe title="Vídeo ao vivo" src={`${v.go2rtc_url}/stream.html?src=${encodeURIComponent(v.stream)}&mode=webrtc,mse`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }} allow="autoplay; fullscreen" />
-      <div className="ov bl"><span className="chip">Vídeo RTSP · go2rtc (WebRTC)</span></div>
+      <iframe title="Vídeo ao vivo" src={`${v.go2rtc_url}/stream.html?src=${encodeURIComponent(v.stream)}&mode=${encodeURIComponent(v.modo || 'mse')}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }} allow="autoplay; fullscreen" />
+      <div className="ov bl"><span className="chip">Vídeo RTSP · go2rtc ({(v.modo || 'mse').includes('webrtc') ? 'WebRTC' : 'MSE'})</span></div>
     </>
   );
 }

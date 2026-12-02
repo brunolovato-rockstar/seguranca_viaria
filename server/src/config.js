@@ -19,7 +19,9 @@ export const config = {
   },
   cameraEvents: process.env.CAMERA_EVENTS || '[All]',
   snapshotMinIntervalMs: Number(process.env.SNAPSHOT_MIN_INTERVAL_MS || 300),
-  go2rtcUrl: process.env.GO2RTC_URL || 'http://localhost:1984',
+  go2rtcUrl: process.env.GO2RTC_URL || 'http://127.0.0.1:1984',
+  // mse = só WebSocket pela porta do site (funciona atrás de firewall); webrtc,mse = tenta WebRTC (precisa da porta UDP/TCP 8555 aberta)
+  go2rtcModo: process.env.GO2RTC_MODO || 'mse',
   mapboxToken: process.env.MAPBOX_TOKEN || '',
   // 0 = não grava leituras de placa (ANPR): nem registro, nem fotos, nem o texto bruto. Infrações continuam normais.
   salvarAnpr: process.env.SALVAR_ANPR !== '0',

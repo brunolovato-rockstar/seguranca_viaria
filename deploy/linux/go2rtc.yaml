@@ -1,0 +1,13 @@
+# go2rtc no servidor Linux — lê o RTSP das câmeras e entrega o vídeo ao navegador.
+# Fica preso em 127.0.0.1: o navegador só acessa pelo site (proxy /go2rtc do servidor Node,
+# com o login do sistema). Nenhuma porta nova precisa ser aberta no firewall / AWS.
+# Não cadastre câmeras aqui: o servidor Node registra cada uma (CAM-01, CAM-02...)
+# usando a "URL RTSP" do cadastro + usuário/senha da câmera.
+api:
+  listen: "127.0.0.1:1984"
+  origin: "*"
+rtsp:
+  listen: "127.0.0.1:8554"
+webrtc:
+  listen: "127.0.0.1:8555"
+streams: {}

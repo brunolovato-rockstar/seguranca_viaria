@@ -7,6 +7,7 @@ import { getInfo, mjpeg } from '../dahua/client.js';
 import { CameraError, clearGuard } from '../dahua/http.js';
 import { loadCamera, startCamera, stopCamera, getStatus, getSnapshot } from '../services/cameraManager.js';
 import { videoStatus } from '../services/go2rtc.js';
+import { emitirCookieVideo } from '../services/videoProxy.js';
 
 export const camerasRouter = express.Router();
 
@@ -135,7 +136,9 @@ camerasRouter.get('/:id/snapshot', async (req, res) => {
 camerasRouter.get('/:id/video', async (req, res) => {
   const cam = await loadCamera(req.params.id);
   if (!cam) return res.status(404).json({ erro: 'Câmera não encontrada' });
-  res.json(await videoStatus(cam));
+  const st = await videoStatus(cam);
+  if (st.disponivel) emitirCookieVideo(res, req.user); // libera o player em /go2rtc por 12 h
+  res.json(st);
 });
 
 camerasRouter.get('/:id/mjpeg', async (req, res) => {

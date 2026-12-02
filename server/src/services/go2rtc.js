@@ -46,8 +46,9 @@ export async function videoStatus(cam) {
   try {
     const streams = await listStreams();
     if (!streams?.[cam.codigo]) await registerStream(cam);
-    return { disponivel: true, stream: cam.codigo, go2rtc_url: base() };
+    // o navegador acessa pelo proxy do próprio servidor (/go2rtc), nunca o endereço interno do go2rtc
+    return { disponivel: true, stream: cam.codigo, go2rtc_url: '/go2rtc', modo: config.go2rtcModo };
   } catch (e) {
-    return { disponivel: false, motivo: `go2rtc não respondeu em ${base()} (${e.message}). Ele está rodando?` };
+    return { disponivel: false, motivo: `go2rtc não respondeu no servidor em ${base()} (${e.message}). Ele está instalado e rodando?` };
   }
 }

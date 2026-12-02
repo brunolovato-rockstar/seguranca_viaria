@@ -64,7 +64,8 @@ Cadastre (ou edite a CAM-01) com a URL `http://127.0.0.1:8099`.
 
 ## Vídeo ao vivo (RTSP) — botão "Vídeo" no Ao Vivo
 Snapshot e MJPEG passam pela porta 80. Vídeo de verdade (H.264) vem pelo **RTSP, porta 554**, e o navegador não toca RTSP direto:
-o **go2rtc** converte para WebRTC.
+o **go2rtc** converte para o navegador. O player passa pelo próprio site em `/go2rtc` (modo MSE, mesma porta do sistema,
+liberado pelo login): o navegador nunca fala direto com o go2rtc. No servidor Linux, veja `deploy/linux/INSTALAR.md` (passo 6).
 
 1. **Túnel da porta 554** da câmera para uma porta local livre, por exemplo `localhost:63554`.
 2. **go2rtc**: baixe `go2rtc_win64.zip` em https://github.com/AlexxIT/go2rtc/releases, extraia o `go2rtc.exe` na pasta `video\` e rode:
@@ -74,9 +75,10 @@ o **go2rtc** converte para WebRTC.
    ```
 3. Na câmera, confira **URL RTSP** em Câmeras → Editar (padrão já preenchido pelo `db:init`):
    `rtsp://localhost:63554/cam/realmonitor?channel=1&subtype=0` (sem usuário/senha — o servidor coloca os da câmera).
+   No `.env`: `GO2RTC_URL=http://127.0.0.1:1984`.
 4. No Ao Vivo, clique em **Vídeo**.
 
-Dicas: o stream principal da câmera precisa estar em **H.264** (H.265 não toca em WebRTC no navegador);
+Dicas: o stream principal da câmera precisa estar em **H.264** (H.265 não toca na maioria dos navegadores);
 se estiver em H.265, use `subtype=1` (substream) em H.264. Sem o túnel 554, use **MJPEG**: configure o
 substream da câmera com codificação MJPEG e ele passa pela porta 80.
 

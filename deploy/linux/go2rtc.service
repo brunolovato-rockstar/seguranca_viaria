@@ -1,0 +1,18 @@
+# Serviço systemd do go2rtc (vídeo ao vivo RTSP -> navegador).
+# Instalado por: sudo bash /opt/seguranca-viaria/deploy/linux/instalar-go2rtc.sh
+[Unit]
+Description=go2rtc - video ao vivo (Seguranca Viaria)
+After=network-online.target
+Wants=network-online.target
+Before=seguranca-viaria.service
+
+[Service]
+Type=simple
+User=svapp
+WorkingDirectory=/opt/go2rtc
+ExecStart=/opt/go2rtc/go2rtc -config /opt/go2rtc/go2rtc.yaml
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

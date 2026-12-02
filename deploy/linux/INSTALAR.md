@@ -80,3 +80,34 @@ sudo bash /opt/seguranca-viaria/deploy/linux/atualizar.sh
 
 Faz `git pull`, instala dependências, compila o site, aplica novidades do banco (`db:init`, não apaga dados)
 e reinicia o serviço. O `.env`, as fotos e os logs não são tocados (estão fora do Git).
+
+## 6. Vídeo ao vivo (RTSP → navegador)
+
+O botão **Vídeo** do Ao Vivo precisa de duas coisas no servidor:
+
+**a) go2rtc instalado como serviço** (baixa do GitHub, fica só em 127.0.0.1, ajusta o `GO2RTC_URL` do `.env` e reinicia o sistema):
+
+```bash
+sudo bash /opt/seguranca-viaria/deploy/linux/instalar-go2rtc.sh
+```
+
+O navegador acessa o vídeo pelo próprio site (`/go2rtc`, com o login do sistema): **nenhuma porta nova** precisa ser aberta na AWS.
+Os próximos `atualizar.sh` mantêm a configuração do go2rtc em dia.
+
+**b) A porta RTSP da câmera alcançável a partir do servidor.** O vídeo não passa pela porta 80 da câmera:
+é preciso levar a **554** até o servidor, do mesmo jeito que a 80 chega hoje (túnel/VPN). Depois:
+
+1. Teste do servidor: `timeout 5 bash -c '</dev/tcp/ENDERECO/PORTA' && echo aberta || echo FECHADA`
+2. **Câmeras → Editar CAM-01 → URL RTSP**: `rtsp://ENDERECO:PORTA/cam/realmonitor?channel=1&subtype=1`
+   (sem usuário/senha; `subtype=1` é o substream, normalmente em H.264 — o navegador não toca H.265).
+3. Ao Vivo → **Vídeo**.
+
+Para ver o que o go2rtc está recebendo (erros de RTSP, codec), abra um túnel SSH a partir do seu PC
+e acesse o painel dele no navegador:
+
+```bash
+ssh -L 1984:127.0.0.1:1984 usuario@IP-DO-SERVIDOR      # depois abra http://localhost:1984
+```
+
+Log: `journalctl -u go2rtc -f`.
+
