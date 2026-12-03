@@ -1230,3 +1230,12 @@ td .im .im-vid svg { width: 11px; height: 11px; }
 .vm-pot button:hover { outline: 1px solid var(--bad); }
 .vm-pot button em { font-style: normal; font-family: var(--fm); font-weight: 700; color: var(--bad); font-size: 13px; }
 .vm-pot button span { font-size: 11.5px; color: var(--muted); text-align: right; }
+/* Mapa: filtro por tipo de veículo no trecho */
+.vm-tipos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.vm-tipos button { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 6px; border: 1px solid var(--line2); border-radius: 5px; background: var(--panel); cursor: pointer; font-size: 11.5px; color: var(--muted); }
+.vm-tipos button i { margin-left: auto; font-style: normal; font-family: var(--fm); font-size: 11px; color: var(--dim); }
+.vm-tipos button.on { border-color: var(--blue); background: var(--acc-bg); color: var(--text); font-weight: 600; }
+.vm-tipos button.on i { color: var(--blue); }
+.vm-tipos button:disabled { opacity: .4; cursor: not-allowed; }
+.vm-tipo-ic { flex: none; width: 18px; display: grid; place-items: center; transform: rotate(90deg); }
+.vm-tipos .vm-tipos-lp { grid-column: 1 / -1; height: 24px; justify-content: center; border: 0; background: none; color: var(--blue); }

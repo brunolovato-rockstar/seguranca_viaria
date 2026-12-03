@@ -36,7 +36,7 @@ async function aCaminho(t, refS, lista = false, velMin = 0) {
   if (!lista) return Number((await one(`SELECT COUNT(*) n ${sql}`, [t.cam_entrada_id, refS, t.id])).n);
   // velMin: só quem passou em A acima dessa velocidade (potenciais infratores da velocidade média)
   return q(`SELECT p.id, p.placa, p.ocorrido_em, p.tipo_veiculo, p.velocidade, p.faixa ${sql} ${velMin ? 'AND p.velocidade >= ?' : ''}
-            ORDER BY p.ocorrido_em DESC LIMIT 400`, [t.cam_entrada_id, refS, t.id, ...(velMin ? [velMin] : [])]);
+            ORDER BY p.ocorrido_em DESC LIMIT 1000`, [t.cam_entrada_id, refS, t.id, ...(velMin ? [velMin] : [])]);
 }
 const FAIXAS_VEL = [80, 90, 100, 110, 120];
 

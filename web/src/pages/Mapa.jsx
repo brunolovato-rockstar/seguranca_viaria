@@ -46,13 +46,18 @@ const ICONES = {
   onibus: { w: 24, h: 62, vb: '0 0 24 66', svg: `<rect x="2" y="2" width="20" height="62" rx="4" fill="#E9A100" ${BR}/><rect x="5" y="5" width="14" height="6" rx="2" fill="${VID}"/><rect x="4.5" y="15" width="3" height="44" rx="1" fill="${VID}" fill-opacity=".9"/><rect x="16.5" y="15" width="3" height="44" rx="1" fill="${VID}" fill-opacity=".9"/><rect x="9" y="20" width="6" height="8" rx="1" fill="#fff" fill-opacity=".35"/>` },
   moto: { w: 12, h: 30, vb: '0 0 14 34', svg: `<rect x="5" y="1" width="4" height="7" rx="2" fill="#222" stroke="#fff" stroke-width="1"/><rect x="5" y="26" width="4" height="7" rx="2" fill="#222" stroke="#fff" stroke-width="1"/><rect x="3" y="7" width="8" height="20" rx="4" fill="${AZ}" ${BR}/><circle cx="7" cy="15" r="3" fill="${VID}"/>` },
 };
-function iconeVeiculo(tipo) {
+/** Categoria do veículo pelo tipo que a câmera mandou (em português ou inglês). */
+function categoriaVeiculo(tipo) {
   const t = String(tipo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const k = /moto/.test(t) ? 'moto'
+  return /moto/.test(t) ? 'moto'
     : /onibus|bus/.test(t) ? 'onibus'
       : /caminhonete|pickup|pick-up/.test(t) ? 'caminhonete'
         : /caminh|truck|carreta|tanque|reboque|trator/.test(t) ? 'caminhao'
           : /van|utilit|furg/.test(t) ? 'van' : 'carro';
+}
+const CATEGORIAS = [['carro', 'Carro'], ['caminhonete', 'Caminhonete'], ['van', 'Van'], ['caminhao', 'Caminhão'], ['onibus', 'Ônibus'], ['moto', 'Moto']];
+function iconeVeiculo(tipo) {
+  const k = categoriaVeiculo(tipo);
   const ic = ICONES[k];
   return { k, w: ic.w, h: ic.h, svg: `<svg viewBox="${ic.vb}">${ic.svg}</svg>` };
 }
@@ -321,6 +326,7 @@ export default function Mapa() {
   const aCamDesde = useRef(Date.now());
   const [verVeic, setVerVeic] = useState(() => lerLS('sv_map_veic', true));
   const [velMin, setVelMin] = useState(() => lerLS('sv_map_velmin', 0)); // só veículos que passaram em A acima desta velocidade
+  const [tiposSel, setTiposSel] = useState(() => lerLS('sv_map_tipos', [])); // categorias marcadas (nenhuma = todas)
   const [seguido, setSeguido] = useState(null);   // veículo acompanhado no trecho { id, placa, tipo, em }
   const [chegada, setChegada] = useState(null);   // resultado quando o acompanhado passa em B
   const [centralizar, setCentralizar] = useState(true);
@@ -492,6 +498,7 @@ export default function Mapa() {
   // veículos a caminho de B no trecho escolhido (recarrega a cada 15 s, anda a cada 2 s)
   useEffect(() => { localStorage.setItem('sv_map_veic', JSON.stringify(verVeic)); }, [verVeic]);
   useEffect(() => { localStorage.setItem('sv_map_velmin', JSON.stringify(velMin)); }, [velMin]);
+  useEffect(() => { localStorage.setItem('sv_map_tipos', JSON.stringify(tiposSel)); }, [tiposSel]);
   useEffect(() => {
     if (!selTr || !verVeic) { setACam(null); return undefined; }
     let vivo = true;
@@ -503,7 +510,15 @@ export default function Mapa() {
   const veicGeoRef = useRef(veiculosGeo(null));
   const [, setTique] = useState(0);
   useEffect(() => { const iv = setInterval(() => setTique((x) => x + 1), 2000); return () => clearInterval(iv); }, []);
-  veicGeoRef.current = veiculosGeo(trAtual && verVeic ? trAtual : null, aCam, aCamDesde.current, seguido?.id ?? null);
+  // filtro por tipo de veículo (sobre o que já veio filtrado pela velocidade em A)
+  const porTipo = useMemo(() => {
+    const c = Object.fromEntries(CATEGORIAS.map(([k]) => [k, 0]));
+    for (const v of aCam?.veiculos || []) c[categoriaVeiculo(v.tipo)] += 1;
+    return c;
+  }, [aCam]);
+  const aCamF = useMemo(() => (aCam && tiposSel.length ? { ...aCam, veiculos: aCam.veiculos.filter((v) => tiposSel.includes(categoriaVeiculo(v.tipo)) || v.id === seguido?.id) } : aCam), [aCam, tiposSel, seguido?.id]);
+  const marcaTipo = (k) => setTiposSel((l) => (l.includes(k) ? l.filter((x) => x !== k) : [...l, k]));
+  veicGeoRef.current = veiculosGeo(trAtual && verVeic ? trAtual : null, aCamF, aCamDesde.current, seguido?.id ?? null);
   const seguirRef = useRef(null);
   seguirRef.current = (p) => { if (p?.id == null) return; setChegada(null); setCentralizar(true); setSeguido({ id: Number(p.id), placa: p.placa, tipo: p.tipo || '', em: p.em }); };
   useEffect(() => { if (map.current) camadaVeiculos(map.current, veicGeoRef.current, (p) => seguirRef.current(p)); });
@@ -717,7 +732,7 @@ export default function Mapa() {
                   <div><small>Infrações hoje</small><b>{trAtual.hoje.infracoes}</b></div>
                 </div>
                 <label className="vm-acomp"><input type="checkbox" checked={verVeic} onChange={(e) => setVerVeic(e.target.checked)} />
-                  <span><b>Acompanhar veículos no mapa</b><small>{verVeic && aCam ? `${aCam.veiculos.length}${velMin ? ` de ${aCam.total}` : ''} a caminho · posição estimada pelo percurso típico de ${fmtTempo(aCam.tempo_tipico_s)}` : 'Mostra quem passou em A andando pelo trecho até B'}</small></span></label>
+                  <span><b>Acompanhar veículos no mapa</b><small>{verVeic && aCamF ? `${aCamF.veiculos.length}${velMin || tiposSel.length ? ` de ${aCamF.total}` : ''} a caminho · posição estimada pelo percurso típico de ${fmtTempo(aCam.tempo_tipico_s)}` : 'Mostra quem passou em A andando pelo trecho até B'}</small></span></label>
                 {verVeic && aCam && (
                   <div className="vm-fvel">
                     <small>Velocidade ao passar em A{aCam.com_velocidade ? '' : ' · a câmera A não informou velocidade'}</small>
@@ -727,11 +742,24 @@ export default function Mapa() {
                         <button key={v} className={velMin === Number(v) ? 'on' : ''} disabled={!aCam.com_velocidade} onClick={() => setVelMin(Number(v))}>≥ {v} <i>{n}</i></button>
                       ))}
                     </div>
+                    <small>Tipo de veículo{tiposSel.length ? '' : ' · nenhum marcado = todos'}</small>
+                    <div className="vm-tipos">
+                      {CATEGORIAS.map(([k, nome]) => {
+                        const ic = ICONES[k];
+                        return (
+                          <button key={k} className={tiposSel.includes(k) ? 'on' : ''} onClick={() => marcaTipo(k)} disabled={!porTipo[k] && !tiposSel.includes(k)} title={nome}>
+                            <span className="vm-tipo-ic"><svg viewBox={ic.vb} style={{ height: 22, width: (22 * ic.w) / ic.h }} dangerouslySetInnerHTML={{ __html: ic.svg }} /></span>
+                            <span>{nome}</span><i>{porTipo[k]}</i>
+                          </button>
+                        );
+                      })}
+                      {tiposSel.length > 0 && <button className="vm-tipos-lp" onClick={() => setTiposSel([])}>limpar</button>}
+                    </div>
                     {velMin > 0 && !seguido && (
                       <div className="vm-pot">
-                        <b>{aCam.veiculos.length} passaram em A a {velMin} km/h ou mais</b>
+                        <b>{aCamF.veiculos.length} passaram em A a {velMin} km/h ou mais</b>
                         <small>Potenciais infratores da velocidade média (limite {trAtual.limite_kmh} km/h). Em vermelho no mapa; clique para acompanhar.</small>
-                        {[...aCam.veiculos].sort((x, y) => (y.vel_a || 0) - (x.vel_a || 0)).slice(0, 8).map((v) => {
+                        {[...aCamF.veiculos].sort((x, y) => (y.vel_a || 0) - (x.vel_a || 0)).slice(0, 8).map((v) => {
                           const f = (v.decorrido_s + (Date.now() - aCamDesde.current) / 1000) / Math.max(aCam.tempo_tipico_s, 1);
                           return (
                             <button key={v.id} onClick={() => seguirRef.current(v)}>
@@ -740,7 +768,7 @@ export default function Mapa() {
                             </button>
                           );
                         })}
-                        {!aCam.veiculos.length && <span className="muted">Nenhum agora.</span>}
+                        {!aCamF.veiculos.length && <span className="muted">Nenhum agora.</span>}
                       </div>
                     )}
                   </div>
