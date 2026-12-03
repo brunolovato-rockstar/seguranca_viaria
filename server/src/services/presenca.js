@@ -61,6 +61,9 @@ function amostrar() {
 amostrar();
 setInterval(amostrar, 5000).unref();
 
+/** Última amostra de CPU, memória e rede (para a telemetria). */
+export const cargaAtual = () => ({ cpu: carga.cpu, mem: carga.mem, tx: carga.tx, rx: carga.rx });
+
 // ---------- quem está vendo vídeo (consumidores no go2rtc) ----------
 let video = { em: 0, n: null };
 function lerVideo() {

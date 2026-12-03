@@ -20,6 +20,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const VelocidadeMedia = lazy(() => import('./pages/VelocidadeMedia.jsx'));
 const Trafego = lazy(() => import('./pages/Trafego.jsx'));
 const Veiculo = lazy(() => import('./pages/Veiculo.jsx'));
+const Telemetria = lazy(() => import('./pages/Telemetria.jsx'));
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -141,6 +142,7 @@ function Shell() {
         <L to="/analiticos" icon="ai">Analíticos de IA</L>
         <h6>Sistema</h6>
         <L to="/diagnostico" icon="pulse">Diagnóstico</L>
+        {user.perfil === 'admin' && <L to="/telemetria" icon="chart">Telemetria</L>}
         <L to="/log-acesso" icon="log">Log de Acesso</L>
         {user.perfil === 'admin' && <L to="/usuarios" icon="users">Usuários</L>}
         {user.perfil === 'admin' && <L to="/integracao-prf" icon="plug">Integração PRF</L>}
@@ -165,6 +167,7 @@ function Shell() {
           <Route path="/usuarios" element={<Usuarios />} />
           <Route path="/integracao-prf" element={<IntegracaoPRF />} />
           <Route path="/configuracoes" element={<Configuracoes />} />
+          <Route path="/telemetria" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Telemetria /></Suspense>} />
           <Route path="*" element={<Navigate to="/ao-vivo" replace />} />
         </Routes>
       </main>
@@ -229,7 +232,7 @@ function DiscoLateral() {
 const TELAS = {
   '/dashboard': 'Dashboard', '/ao-vivo': 'Vídeo Ao Vivo', '/gravacoes': 'Gravações', '/registros': 'Registros', '/veiculo': 'Consulta de placa', '/mapa': 'Mapa',
   '/velocidade-media': 'Velocidade Média', '/trafego': 'Tráfego', '/cameras': 'Câmeras', '/analiticos': 'Analíticos',
-  '/diagnostico': 'Diagnóstico', '/log-acesso': 'Log de Acesso', '/usuarios': 'Usuários', '/integracao-prf': 'Integração PRF', '/configuracoes': 'Configurações',
+  '/diagnostico': 'Diagnóstico', '/log-acesso': 'Log de Acesso', '/usuarios': 'Usuários', '/integracao-prf': 'Integração PRF', '/configuracoes': 'Configurações', '/telemetria': 'Telemetria',
 };
 const mbps = (b) => (b == null ? '—' : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0).replace('.', ',')} Mbps`);
 const haQuanto = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)} h ${m % 60} min`; };

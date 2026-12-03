@@ -10,6 +10,7 @@ import { requireAdmin } from '../auth.js';
 import { lerLogs, arquivoHoje } from '../services/logbuf.js';
 import { getStatus, reconectar, getCaptura } from '../services/cameraManager.js';
 import { config } from '../config.js';
+import { serieTelemetria } from '../services/telemetria.js';
 import { GRUPOS, listarConfiguracoes, alterarConfiguracao, restaurarConfiguracao } from '../services/configuracoes.js';
 
 export const sistemaRouter = express.Router();
@@ -71,6 +72,16 @@ sistemaRouter.get('/status', async (req, res) => {
     vpn: { configurado: !!VPN_RESTART, status: vpn },
     acoes: { vpn: !!VPN_RESTART, reiniciar: SERVER_RESTART ? 'comando' : RESTART_BY_EXIT ? 'saida' : null },
   });
+});
+
+// Telemetria (tela Sistema → Telemetria)
+sistemaRouter.get('/telemetria', async (req, res) => {
+  try {
+    const ate = req.query.ate ? new Date(req.query.ate) : new Date();
+    const de = req.query.de ? new Date(req.query.de) : new Date(ate.getTime() - 24 * 3600000);
+    if (Number.isNaN(de.getTime()) || Number.isNaN(ate.getTime())) return res.status(400).json({ erro: 'Período inválido.' });
+    res.json(await serieTelemetria(de, ate));
+  } catch (e) { res.status(500).json({ erro: e.message }); }
 });
 
 // Configurações do sistema (tela Sistema → Configurações)

@@ -335,3 +335,45 @@ CREATE TABLE IF NOT EXISTS configuracoes (
   atualizado_em  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_cfg_usuario FOREIGN KEY (atualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Telemetria do servidor: uma linha por minuto (Sistema → Telemetria). Guardada por TELEMETRIA_DIAS (30).
+CREATE TABLE IF NOT EXISTS telemetria (
+  em             DATETIME     NOT NULL PRIMARY KEY,
+  cpu            TINYINT UNSIGNED NULL,          -- % de CPU da máquina
+  mem            TINYINT UNSIGNED NULL,          -- % de memória da máquina
+  carga          DECIMAL(6,2) NULL,              -- load average 1 min
+  rss_mb         INT UNSIGNED NULL,              -- memória do processo Node
+  rede_tx_kbps   INT UNSIGNED NULL,              -- saindo do servidor
+  rede_rx_kbps   INT UNSIGNED NULL,              -- chegando no servidor
+  disco_livre_gb DECIMAL(8,1) NULL,
+  usuarios       SMALLINT UNSIGNED NULL,
+  abas           SMALLINT UNSIGNED NULL,
+  video          SMALLINT UNSIGNED NULL,         -- pessoas vendo vídeo ao vivo
+  gravando       SMALLINT UNSIGNED NULL,
+  cams_online    SMALLINT UNSIGNED NULL,
+  cams_total     SMALLINT UNSIGNED NULL,
+  eventos        INT UNSIGNED NULL,              -- eventos recebidos das câmeras no minuto
+  registros      INT UNSIGNED NULL,              -- registros gravados no minuto
+  sat            INT UNSIGNED NULL,              -- veículos SAT no minuto
+  req            INT UNSIGNED NULL,              -- requisições da API no minuto
+  req_ms         INT UNSIGNED NULL,              -- tempo médio de resposta
+  req_ms_max     INT UNSIGNED NULL,
+  req_erros      INT UNSIGNED NULL,              -- respostas 5xx
+  lag_ms         INT UNSIGNED NULL               -- atraso do Node (p99): alto = servidor engasgando
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Telemetria das câmeras: a cada minuto, se a câmera respondeu (HTTP e RTSP, através do túnel) e em quanto tempo
+CREATE TABLE IF NOT EXISTS telemetria_cameras (
+  em              DATETIME     NOT NULL,
+  camera_id       INT UNSIGNED NOT NULL,
+  http_ok         TINYINT(1)   NULL,             -- NULL = não testado (câmera só envia)
+  http_ms         INT UNSIGNED NULL,
+  http_erro       VARCHAR(60)  NULL,
+  rtsp_ok         TINYINT(1)   NULL,
+  rtsp_ms         INT UNSIGNED NULL,
+  rtsp_erro       VARCHAR(60)  NULL,
+  estado          VARCHAR(30)  NULL,             -- conexão de eventos (online, erro, ...)
+  ultimo_evento_s INT UNSIGNED NULL,             -- segundos desde o último evento recebido
+  PRIMARY KEY (em, camera_id),
+  INDEX ix_telcam_cam (camera_id, em)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

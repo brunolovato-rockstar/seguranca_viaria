@@ -1151,3 +1151,39 @@ td .im .im-vid svg { width: 11px; height: 11px; }
 .an-val-mais { align-self: flex-start; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 11.5px; cursor: pointer; }
 .an-val-mais:hover { color: var(--blue); text-decoration: underline; }
 .an-val-lib { align-self: flex-start; margin-top: 8px; }
+/* Sistema → Telemetria */
+.tm-kpis { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.tm-kpi { padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.tm-kpi small { font-size: 12px; color: var(--muted); }
+.tm-kpi small em { font-style: normal; }
+.tm-kpi b { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tm-kpi span { font-size: 11.5px; color: var(--dim); }
+.tm-kpi.warn b { color: var(--warn); } .tm-kpi.bad b { color: var(--bad); }
+.tm-plot { position: relative; }
+.tm-pt { font-size: 12px; font-weight: 600; fill: var(--text); }
+.tm-lim { stroke: var(--bad); stroke-dasharray: 4 3; opacity: .6; }
+.tm-cursor { stroke: var(--text); stroke-width: 1; opacity: .35; }
+.tm-leg { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.tm-leg span { display: inline-flex; align-items: center; gap: 6px; }
+.tm-leg i { width: 12px; height: 3px; border-radius: 2px; }
+.tm-tip { width: 240px; pointer-events: none; }
+.tm-tip div { font-size: 12px; margin-top: 2px; }
+.tm-frase { margin: 0 0 10px; font-size: 13.5px; padding: 8px 10px; background: var(--panel2); border-radius: 5px; }
+.tm-nota { margin: 4px 0 0; font-size: 12px; color: var(--dim); }
+.tm-tip > b { display: block; margin-bottom: 2px; }
+.tm-tip div b { display: inline; margin: 0; }
+/* Telemetria: câmeras */
+.tm-cams { display: flex; flex-direction: column; gap: 12px; }
+.tm-cam { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 6px 18px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.tm-cam:last-of-type { border-bottom: 0; }
+.tm-cam-n { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.tm-cam-n b { font-family: var(--fm); font-size: 14px; }
+.tm-cam-n > span:not(.badge) { font-size: 12px; color: var(--muted); }
+.tm-cam-m { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.tm-cam-m > div { display: flex; flex-direction: column; gap: 1px; }
+.tm-cam-m small { font-size: 11.5px; color: var(--muted); }
+.tm-cam-m b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.tm-cam-m b.bad { color: var(--bad); }
+.tm-cam-m span { font-size: 11.5px; color: var(--dim); }
+.tm-cam-faixa { grid-column: 2; position: relative; height: 10px; border-radius: 3px; background: var(--mute-bg); overflow: hidden; }
+.tm-cam-faixa i { position: absolute; top: 0; bottom: 0; }

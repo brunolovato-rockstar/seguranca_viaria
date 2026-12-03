@@ -20,6 +20,7 @@ import { integracaoRouter } from './routes/integracao.js';
 import { iniciarGravacoes } from './services/gravacao.js';
 import { iniciarClipes } from './services/clipes.js';
 import { carregarConfiguracoes } from './services/configuracoes.js';
+import { iniciarTelemetria, medirRequisicoes } from './services/telemetria.js';
 import { iniciarLimpezaSat } from './services/sat.js';
 import { iniciarLimpeza } from './services/velocidadeMedia.js';
 import { itsapiRouter } from './dahua/itsapi.js';
@@ -41,6 +42,7 @@ app.use('/itscam', itscamRouter);
 // Player do vídeo ao vivo (go2rtc) pela mesma porta do site — cookie de vídeo, sem JWT no cabeçalho
 app.use('/go2rtc', go2rtcHttp);
 
+app.use(medirRequisicoes); // telemetria: quantas requisições da API e quanto tempo levam
 app.use(express.json({ limit: '2mb' }));
 app.get('/api/health', async (req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true, db: 'ok' }); } catch (e) { res.status(500).json({ ok: false, db: e.message }); }
@@ -90,6 +92,7 @@ server.listen(config.port, async () => {
     iniciarLimpezaSat();
     iniciarGravacoes();
     iniciarClipes();
+    iniciarTelemetria();
   } catch (e) {
     console.error('  Banco indisponível:', e.message, '\n  Rode "npm run db:init" e confira o .env');
   }
