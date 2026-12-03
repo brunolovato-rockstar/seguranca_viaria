@@ -132,6 +132,7 @@ export default function Trafego() {
             <Card title="Quedas bruscas de velocidade" sub="possível fila ou acidente à frente"><Quedas q={d.quedas} /></Card>
           </div>
 
+          {d.nivelHora && <NivelHoraCard nh={d.nivelHora} preset={preset} />}
           {d.calor.length > 0 && <Card title="Volume por hora e dia da semana"><Calor c={d.calor} /></Card>}
           <Registros camId={d.camera.id} limite={d.camera.limite_kmh} onAjuda={() => setAjuda(true)} />
         </div>
@@ -333,6 +334,88 @@ function Quedas({ q }) {
       {q.map((x) => (
         <div key={x.t}><b>{new Date(x.t).toLocaleString('pt-BR').slice(0, 17)}</b><span><s>{f1(x.de)}</s> → <em>{f1(x.para)} km/h</em></span><small>{fN(x.n)} veíc. em 5 min</small></div>
       ))}
+    </div>
+  );
+}
+
+const hh = (h) => `${String(h).padStart(2, '0')}h`;
+const NIVEIS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+/** Nível de serviço acumulado por hora do dia: em que horário a via fica pior. */
+function NivelHoraCard({ nh, preset }) {
+  const horas = nh.horas || [];
+  const P = nh.pior != null ? horas[nh.pior] : null;
+  const M = nh.melhor != null ? horas[nh.melhor] : null;
+  const ruim = (x) => (x.intervalos ? Math.round(((x.niveis.D + x.niveis.E + x.niveis.F) / x.intervalos) * 100) : null);
+  const nDias = Math.max(0, ...horas.map((x) => x.dias));
+  const periodo = preset === '7d' ? `soma de ${nDias} ${nDias === 1 ? 'dia' : 'dias'}` : preset === '24h' ? 'últimas 24 h' : 'hoje';
+  const tabela = (
+    <table>
+      <thead><tr><th>Hora</th><th>Nível médio</th><th>Pior 15 min</th><th>% do tempo em D–F</th><th>Veíc./h</th><th>Vel. média</th><th>Densidade</th><th>Dias</th></tr></thead>
+      <tbody>{horas.filter((x) => x.intervalos).map((x) => (
+        <tr key={x.h}><td>{hh(x.h)}–{hh((x.h + 1) % 24)}</td><td><b style={{ color: NIVEL_COR[x.nivel] }}>{x.nivel}</b></td><td>{x.pior_nivel}</td><td>{ruim(x)}%</td>
+          <td>{fN(x.veic_h)}</td><td>{f1(x.vel)} km/h</td><td>{f1(x.densidade)}</td><td>{x.dias}</td></tr>
+      ))}</tbody>
+    </table>
+  );
+  return (
+    <Card title="Nível de serviço por hora do dia" table={tabela}
+      sub={`acumulado do período (${periodo}) · cada barra = % do tempo em cada nível, em intervalos de 15 min · clique em Tabela para os números`}
+      right={<div className="db-leg">{NIVEIS.map((n) => <span key={n} title={NIVEL_TXT[n]}><i style={{ background: NIVEL_COR[n] }} />{n}</span>)}</div>}>
+      <NivelHora horas={horas} pior={nh.pior} />
+      {P && (
+        <div className="sat-nh-res">
+          <div className="pior"><small>Pior horário</small><b>{hh(P.h)}–{hh((P.h + 1) % 24)}</b>
+            <span>nível <b style={{ color: NIVEL_COR[P.nivel] }}>{P.nivel}</b> na média · {ruim(P)}% do tempo em D–F · {fN(P.veic_h)} veíc./h · {f1(P.vel)} km/h</span></div>
+          {M && M.h !== P.h && <div><small>Melhor horário</small><b>{hh(M.h)}–{hh((M.h + 1) % 24)}</b>
+            <span>nível <b style={{ color: NIVEL_COR[M.nivel] }}>{M.nivel}</b> · {fN(M.veic_h)} veíc./h · {f1(M.vel)} km/h</span></div>}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function NivelHora({ horas, pior }) {
+  const [ref, w] = useWidth();
+  const [show, hide, tip] = useTip();
+  const H = 230, L = 40, B = 22, T = 22;
+  if (!horas.some((x) => x.intervalos)) return <div ref={ref} className="db-plot empty">Sem veículos no período.</div>;
+  const bw = (w - L) / 24;
+  const y = (pct) => T + (1 - pct / 100) * (H - T - B);
+  const bwr = Math.min(Math.max(4, bw * 0.72), 34);
+  return (
+    <div ref={ref} className="db-plot" onMouseLeave={hide}>
+      <svg width={w} height={H}>
+        {[0, 25, 50, 75, 100].map((v) => <g key={v}><line className="db-grid" x1={L} x2={w} y1={y(v)} y2={y(v)} /><text className="db-ax" x={L - 6} y={y(v) + 4} textAnchor="end">{v}%</text></g>)}
+        {horas.map((x, i) => {
+          const x0 = L + i * bw + (bw - bwr) / 2;
+          let acc = 0;
+          const dica = x.intervalos ? (
+            <><b>{hh(x.h)}–{hh((x.h + 1) % 24)}{x.h === pior ? ' · pior horário' : ''}</b>
+              <div>Nível médio <b>{x.nivel}</b> ({NIVEL_TXT[x.nivel]}) · pior 15 min: {x.pior_nivel}</div>
+              {NIVEIS.filter((n) => x.niveis[n]).map((n) => <div key={n}><i style={{ background: NIVEL_COR[n] }} />{n}: {Math.round((x.niveis[n] / x.intervalos) * 100)}% do tempo</div>)}
+              <div>{fN(x.veic_h)} veíc./h · {f1(x.vel)} km/h · densidade {f1(x.densidade)} veíc./km/faixa</div>
+              <div>{x.dias} {x.dias === 1 ? 'dia' : 'dias'} com dado</div></>
+          ) : <><b>{hh(x.h)}</b><div>Sem veículos neste horário</div></>;
+          return (
+            <g key={x.h} onMouseMove={(e) => show(e, dica)}>
+              <rect x={L + i * bw} y={0} width={bw} height={H - B} fill="transparent" />
+              {x.h === pior && <rect x={x0 - 3} y={T - 3} width={bwr + 6} height={H - T - B + 6} rx="3" className="sat-nh-pior" />}
+              {/* de baixo para cima: A (livre) até F (congestionado) */}
+              {x.intervalos ? NIVEIS.map((n) => {
+                const v = x.niveis[n]; if (!v) return null;
+                const pc = (v / x.intervalos) * 100;
+                const r = <rect key={n} x={x0} y={y(acc + pc)} width={bwr} height={y(acc) - y(acc + pc)} fill={NIVEL_COR[n]} />;
+                acc += pc;
+                return r;
+              }) : <rect x={x0} y={y(100)} width={bwr} height={y(0) - y(100)} className="sat-nh-vazio" />}
+              {x.intervalos > 0 && <text x={x0 + bwr / 2} y={T - 7} textAnchor="middle" className="sat-nh-l" style={{ fill: NIVEL_COR[x.nivel] }}>{x.nivel}</text>}
+              {(bw >= 26 || i % 2 === 0) && <text className={`db-ax ${x.h === pior ? 'sat-nh-ax' : ''}`} x={L + i * bw + bw / 2} y={H - 6} textAnchor="middle">{hh(x.h)}</text>}
+            </g>
+          );
+        })}
+      </svg>
+      {tip}
     </div>
   );
 }

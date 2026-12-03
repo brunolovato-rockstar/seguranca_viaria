@@ -139,6 +139,33 @@ satRouter.get('/painel', async (req, res, next) => {
     const calor = horas > 30 ? (await q(`SELECT DAYOFWEEK(inicio) d, HOUR(inicio) h, SUM(n) n, SUM(n_vel) nv, SUM(soma_vel) sv FROM sat_agregado WHERE ${W} GROUP BY d, h`, p))
       .map((r) => ({ d: r.d, h: r.h, n: N(r.n), vel: N(r.nv) ? r1(N(r.sv) / N(r.nv)) : null })) : [];
 
+    // nível de serviço por hora do dia, acumulado do período: cada intervalo de 15 min com veículos vira um nível (A–F)
+    const q15 = await q(`SELECT FLOOR(UNIX_TIMESTAMP(inicio)/900) b, HOUR(MIN(inicio)) h, DATE(MIN(inicio)) d, SUM(n) n, SUM(n_vel) nv, SUM(soma_vel) sv
+                           FROM sat_agregado WHERE ${W} GROUP BY b`, p);
+    const ph = Array.from({ length: 24 }, (_, h) => ({ h, niveis: { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 }, intervalos: 0, n: 0, nv: 0, sv: 0, dens: 0, piorDens: 0, dias: new Set() }));
+    for (const r of q15) {
+      const nn = N(r.n), nvv = N(r.nv);
+      if (!nvv) continue;
+      const v = N(r.sv) / nvv;
+      if (!v) continue;
+      const dens = (nn * 4) / nFx / v;
+      const H = ph[Number(r.h)];
+      H.niveis[nivelServico(dens)] += 1; H.intervalos += 1; H.n += nn; H.nv += nvv; H.sv += N(r.sv); H.dens += dens;
+      H.piorDens = Math.max(H.piorDens, dens); H.dias.add(String(r.d));
+    }
+    const nivelHora = ph.map((H) => {
+      const dm = H.intervalos ? H.dens / H.intervalos : null;
+      return {
+        h: H.h, intervalos: H.intervalos, dias: H.dias.size, niveis: H.niveis,
+        veic_h: H.intervalos ? Math.round(H.n / (H.intervalos / 4)) : null, // média de veículos por hora (todas as faixas filtradas)
+        vel: H.nv ? r1(H.sv / H.nv) : null, densidade: r1(dm), nivel: dm == null ? null : nivelServico(dm),
+        pior_nivel: H.intervalos ? nivelServico(H.piorDens) : null,
+      };
+    });
+    const comDado = nivelHora.filter((x) => x.intervalos);
+    const piorHora = comDado.length ? comDado.reduce((a, b) => (b.densidade > a.densidade ? b : a)).h : null;
+    const melhorHora = comDado.length ? comDado.reduce((a, b) => (b.densidade < a.densidade ? b : a)).h : null;
+
     // infrações por mil veículos: infrações das câmeras a até 3 km desta, no mesmo período
     let infr = null;
     if (cam.latitude != null && n) {
@@ -165,6 +192,7 @@ satRouter.get('/painel', async (req, res, next) => {
         vels_amostra: vels.length,
       },
       serie, porFaixa, porClasse, hist, histVel, quedas: quedas.slice(-30).reverse(), fluxoVel: fv, calor,
+      nivelHora: { horas: nivelHora, pior: piorHora, melhor: melhorHora },
     });
   } catch (e) { next(e); }
 });
