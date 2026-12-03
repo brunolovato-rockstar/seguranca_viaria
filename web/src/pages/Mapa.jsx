@@ -36,6 +36,27 @@ function pontoNaRota(coords, f) {
   }
   return coords[coords.length - 1];
 }
+/** Desenho visto de cima (frente para cima) do veículo acompanhado, conforme o tipo lido pela câmera. */
+const AZ = '#0F7BE0', VID = '#cfe3ff', BR = 'stroke="#fff" stroke-width="2"';
+const ICONES = {
+  carro: { w: 22, h: 36, vb: '0 0 24 40', svg: `<rect x="3" y="2" width="18" height="36" rx="7" fill="${AZ}" ${BR}/><rect x="6" y="9" width="12" height="7" rx="2" fill="${VID}"/><rect x="6" y="27" width="12" height="5" rx="2" fill="${VID}"/>` },
+  caminhonete: { w: 22, h: 40, vb: '0 0 24 44', svg: `<rect x="3" y="2" width="18" height="40" rx="5" fill="${AZ}" ${BR}/><rect x="6" y="8" width="12" height="7" rx="2" fill="${VID}"/><rect x="5.5" y="21" width="13" height="18" rx="1.5" fill="#0B5BB0" stroke="#fff" stroke-width="1"/>` },
+  van: { w: 22, h: 40, vb: '0 0 24 44', svg: `<rect x="3" y="2" width="18" height="40" rx="4" fill="${AZ}" ${BR}/><rect x="6" y="6" width="12" height="6" rx="2" fill="${VID}"/><rect x="6" y="15" width="12" height="23" rx="1" fill="#2F8BF0" stroke="#fff" stroke-width=".8" stroke-opacity=".6"/>` },
+  caminhao: { w: 24, h: 66, vb: '0 0 26 72', svg: `<rect x="4" y="2" width="18" height="15" rx="3" fill="${AZ}" ${BR}/><rect x="6.5" y="5" width="13" height="5" rx="1.5" fill="${VID}"/><rect x="2" y="19" width="22" height="51" rx="2" fill="#5B7393" ${BR}/><path d="M6 27h14M6 37h14M6 47h14M6 57h14" stroke="#fff" stroke-opacity=".35" stroke-width="1.2"/>` },
+  onibus: { w: 24, h: 62, vb: '0 0 24 66', svg: `<rect x="2" y="2" width="20" height="62" rx="4" fill="#E9A100" ${BR}/><rect x="5" y="5" width="14" height="6" rx="2" fill="${VID}"/><rect x="4.5" y="15" width="3" height="44" rx="1" fill="${VID}" fill-opacity=".9"/><rect x="16.5" y="15" width="3" height="44" rx="1" fill="${VID}" fill-opacity=".9"/><rect x="9" y="20" width="6" height="8" rx="1" fill="#fff" fill-opacity=".35"/>` },
+  moto: { w: 12, h: 30, vb: '0 0 14 34', svg: `<rect x="5" y="1" width="4" height="7" rx="2" fill="#222" stroke="#fff" stroke-width="1"/><rect x="5" y="26" width="4" height="7" rx="2" fill="#222" stroke="#fff" stroke-width="1"/><rect x="3" y="7" width="8" height="20" rx="4" fill="${AZ}" ${BR}/><circle cx="7" cy="15" r="3" fill="${VID}"/>` },
+};
+function iconeVeiculo(tipo) {
+  const t = String(tipo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const k = /moto/.test(t) ? 'moto'
+    : /onibus|bus/.test(t) ? 'onibus'
+      : /caminhonete|pickup|pick-up/.test(t) ? 'caminhonete'
+        : /caminh|truck|carreta|tanque|reboque|trator/.test(t) ? 'caminhao'
+          : /van|utilit|furg/.test(t) ? 'van' : 'carro';
+  const ic = ICONES[k];
+  return { k, w: ic.w, h: ic.h, svg: `<svg viewBox="${ic.vb}">${ic.svg}</svg>` };
+}
+
 /** Veículos a caminho de B: posição estimada pelo tempo desde a passagem em A ÷ tempo típico de percurso. */
 function veiculosGeo(t, d, desde, seguidoId = null) {
   const lim = t ? (t.limite_kmh || 0) + (t.tolerancia_kmh || 0) : 0;
@@ -506,11 +527,16 @@ export default function Mapa() {
     const m = map.current;
     if (!m || !seguido || !trAtual || !aCam || (!vSeg && !chegada)) { carro.current?.remove(); carro.current = null; return undefined; }
     const rota = rotaDe(trAtual);
+    if (carro.current && carro.current.__id !== seguido.id) { carro.current.remove(); carro.current = null; } // trocou de veículo
     if (!carro.current) {
+      const ic = iconeVeiculo(seguido.tipo);
       const el = document.createElement('div');
-      el.className = 'vm-carro';
-      el.innerHTML = '<svg viewBox="0 0 24 40"><rect x="3" y="2" width="18" height="36" rx="7" fill="#0F7BE0" stroke="#fff" stroke-width="2"/><rect x="6" y="9" width="12" height="7" rx="2" fill="#cfe3ff"/><rect x="6" y="27" width="12" height="5" rx="2" fill="#cfe3ff"/></svg>';
+      el.className = `vm-carro vm-carro--${ic.k}`;
+      el.style.width = `${ic.w}px`; el.style.height = `${ic.h}px`;
+      el.title = `${seguido.placa}${seguido.tipo ? ` · ${seguido.tipo}` : ''}`;
+      el.innerHTML = ic.svg;
       carro.current = new mapboxgl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(pontoNaRota(rota, 0)).addTo(m);
+      carro.current.__id = seguido.id;
     }
     const fracao = () => {
       if (chegada) return 1;
