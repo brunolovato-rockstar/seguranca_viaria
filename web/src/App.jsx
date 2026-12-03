@@ -168,7 +168,9 @@ function Shell() {
 /** Espaço em disco do servidor no rodapé da barra lateral: quanto o sistema ocupa e quanto sobra. */
 function DiscoLateral() {
   const [d, setD] = useState(null);
+  const [aberto, setAberto] = useState(() => localStorage.getItem('sv_disco') === '1');
   const nav = useNavigate();
+  useEffect(() => { localStorage.setItem('sv_disco', aberto ? '1' : '0'); }, [aberto]);
   useEffect(() => {
     let vivo = true;
     const ler = () => api('/disco').then((r) => vivo && setD(r)).catch(() => {});
@@ -193,17 +195,24 @@ function DiscoLateral() {
   const dica = `Disco do servidor: ${fmtBytes(d.usado)} usados de ${fmtBytes(d.total)} (${usoPct}%) · ${fmtBytes(d.livre)} livres\n`
     + partes.map((p) => `${p.nome}: ${fmtBytes(p.v)}`).join('\n') + `\nOutros (sistema operacional e demais arquivos): ${fmtBytes(outros)}`;
   return (
-    <div className={`disco disco-${nivel}`} title={dica} role="button" tabIndex={0} onClick={() => nav('/gravacoes')}>
-      <div className="disco-h"><Icon n="disk" /><span>Armazenamento</span><b>{usoPct}%</b></div>
-      <div className="disco-bar">
+    <div className={`disco disco-${nivel} ${aberto ? 'aberto' : ''}`}>
+      <button type="button" className="disco-h" title={dica} onClick={() => setAberto(!aberto)} aria-expanded={aberto}>
+        <Icon n="disk" /><span>Armazenamento</span><b>{usoPct}%</b><span className="disco-seta"><Icon n="down" /></span>
+      </button>
+      <div className="disco-bar" title={dica} onClick={() => setAberto(!aberto)}>
         {partes.map((p) => <i key={p.k} className={`dk-${p.k}`} style={{ width: pct(p.v || 0) }} />)}
         <i className="dk-out" style={{ width: pct(outros) }} />
       </div>
-      <div className="disco-txt"><b>{fmtBytes(d.livre)}</b> livres de {fmtBytes(d.total)}</div>
-      <ul className="disco-leg">
-        {partes.map((p) => <li key={p.k}><i className={`dk-${p.k}`} />{p.nome}<span>{p.v == null ? 'calculando…' : fmtBytes(p.v)}</span></li>)}
-        <li><i className="dk-out" />Outros<span>{fmtBytes(outros)}</span></li>
-      </ul>
+      {aberto && (
+        <div className="disco-det">
+          <div className="disco-txt"><b>{fmtBytes(d.livre)}</b> livres de {fmtBytes(d.total)}</div>
+          <ul className="disco-leg">
+            {partes.map((p) => <li key={p.k}><i className={`dk-${p.k}`} />{p.nome}<span>{p.v == null ? 'calculando…' : fmtBytes(p.v)}</span></li>)}
+            <li><i className="dk-out" />Outros<span>{fmtBytes(outros)}</span></li>
+          </ul>
+          <button type="button" className="disco-lk" onClick={() => nav('/gravacoes')}>Ver gravações</button>
+        </div>
+      )}
       {nivel === 'bad' && <div className="disco-alerta">Pouco espaço: novas gravações podem ser recusadas.</div>}
     </div>
   );

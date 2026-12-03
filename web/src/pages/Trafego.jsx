@@ -128,7 +128,7 @@ export default function Trafego() {
 
           <div className="db-row r3">
             <Card title="Distribuição de velocidade" sub={`${fN(k.vels_amostra)} veículos`}><DistVel h={d.histVel} limite={d.camera.limite_kmh} /></Card>
-            <Card title="Fluxo × velocidade" sub="cada ponto = 5 min de uma faixa · mostra quando a via fica instável"><FluxoVel pts={d.fluxoVel} /></Card>
+            <FluxoVelCard pts={d.fluxoVel} />
             <Card title="Quedas bruscas de velocidade" sub="possível fila ou acidente à frente"><Quedas q={d.quedas} /></Card>
           </div>
 
@@ -303,6 +303,63 @@ function DistVel({ h, limite }) {
         ))}
       </svg>
       {tip}
+    </div>
+  );
+}
+
+/** Lê os pontos do período e diz, em uma frase, o que o gráfico está mostrando. */
+function leituraFluxoVel(pts) {
+  if (pts.length < 12) return null;
+  const med = (arr) => { const a = [...arr].sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };
+  const vMed = med(pts.map((p) => p.vel));
+  const fMax = Math.max(...pts.map((p) => p.fluxo));
+  const porFluxo = [...pts].sort((a, b) => a.fluxo - b.fluxo);
+  const baixos = porFluxo.slice(0, Math.floor(porFluxo.length / 2));
+  const altos = porFluxo.slice(Math.floor(porFluxo.length * 0.8));
+  const vBaixo = med(baixos.map((p) => p.vel)), vAlto = med(altos.map((p) => p.vel));
+  const fila = pts.filter((p) => p.vel < Math.min(40, vMed * 0.55) && p.fluxo >= 60).length;
+  const pFila = Math.round((fila / pts.length) * 100);
+  const queda = vBaixo ? Math.round((1 - vAlto / vBaixo) * 100) : 0;
+  const out = [];
+  if (queda >= 15) out.push({ k: 'warn', t: `A velocidade cai cerca de ${queda}% nos momentos de mais fluxo (${f1(vBaixo)} → ${f1(vAlto)} km/h): nos picos a via chega perto da capacidade.` });
+  else out.push({ k: 'ok', t: `Via estável: a velocidade fica perto de ${f1(vMed)} km/h mesmo com até ${fN(Math.round(fMax))} veíc./h por faixa.` });
+  if (pFila >= 2) out.push({ k: 'bad', t: `${pFila}% dos pontos estão embaixo, com velocidade baixa: houve fila ou congestionamento em alguns momentos.` });
+  return out;
+}
+
+function FluxoVelCard({ pts }) {
+  const [ajuda, setAjuda] = useState(false);
+  const leitura = useMemo(() => leituraFluxoVel(pts), [pts]);
+  return (
+    <Card title="Fluxo × velocidade" sub="cada ponto = 5 min de uma faixa · mostra quando a via fica instável"
+      right={<button className={`db-lk sat-help-b ${ajuda ? 'on' : ''}`} onClick={() => setAjuda(!ajuda)}>{ajuda ? 'Ver gráfico' : '? Como ler'}</button>}>
+      {ajuda ? <AjudaFluxoVel /> : <FluxoVel pts={pts} />}
+      {!ajuda && leitura && <div className="sat-fv-leitura">{leitura.map((l, i) => <p key={i} className={l.k}>{l.t}</p>)}</div>}
+    </Card>
+  );
+}
+
+/** Explicação do gráfico, com um desenho da curva típica fluxo × velocidade. */
+function AjudaFluxoVel() {
+  return (
+    <div className="sat-help">
+      <svg viewBox="0 0 300 150" className="sat-help-svg" aria-hidden="true">
+        <rect x="34" y="10" width="252" height="112" className="sat-help-bg" />
+        {/* curva típica: estável no alto, desce perto da capacidade, volta por baixo no congestionamento */}
+        <path d="M40 28 C120 30 170 34 205 52 C232 66 244 84 246 96 C238 108 160 116 46 118" className="sat-help-curva" />
+        <circle cx="110" cy="31" r="5" className="z-ok" /><text x="110" y="22" textAnchor="middle" className="t-ok">1 · estável</text>
+        <circle cx="236" cy="78" r="5" className="z-warn" /><text x="232" y="66" textAnchor="end" className="t-warn">2 · perto da capacidade</text>
+        <circle cx="110" cy="116" r="5" className="z-bad" /><text x="110" y="108" textAnchor="middle" className="t-bad">3 · fila / congestionado</text>
+        <text x="160" y="140" textAnchor="middle" className="t-ax">mais veículos por hora →</text>
+        <text x="20" y="66" textAnchor="middle" className="t-ax" transform="rotate(-90 20 66)">mais rápido →</text>
+      </svg>
+      <p><b>Cada ponto</b> é uma faixa durante 5 minutos: <b>quanto mais à direita</b>, mais veículos passaram; <b>quanto mais alto</b>, mais rápido andavam.</p>
+      <ol>
+        <li><b className="t-ok">Estável</b>: pontos numa faixa horizontal, no alto. Mesmo com mais carros, a velocidade se mantém.</li>
+        <li><b className="t-warn">Perto da capacidade</b>: à direita, os pontos começam a descer. O fluxo está no máximo e qualquer freada vira fila. Uma faixa de rodovia comporta cerca de 2.000 veíc./h.</li>
+        <li><b className="t-bad">Fila / congestionado</b>: pontos embaixo e à esquerda. Velocidade baixa <i>e</i> poucos veículos passando, porque estão parados ou quase. É o pior caso.</li>
+      </ol>
+      <p className="muted">Pontos isolados embaixo com fluxo quase zero costumam ser um veículo lento sozinho (caminhão, moto) e não indicam problema.</p>
     </div>
   );
 }
