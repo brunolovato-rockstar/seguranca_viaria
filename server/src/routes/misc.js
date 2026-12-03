@@ -74,6 +74,15 @@ miscRouter.get('/analiticos', async (req, res) => {
 
 /** Liga/desliga a GRAVAÇÃO de um analítico (desligado: o evento chega, mas não vira registro).
  *  Em laboratório: liga/desliga a execução no servidor (nunca grava registro). */
+// Tirar do laboratório (passa a gerar registros) ou voltar para ele
+miscRouter.put('/analiticos/:chave/laboratorio', requireAdmin, async (req, res) => {
+  const lab = req.body?.laboratorio ? 1 : 0;
+  await q('UPDATE analiticos SET laboratorio=? WHERE chave=?', [lab, req.params.chave]);
+  await loadCatalog(true);
+  console.warn(`[analíticos] ${req.user.usuario}: ${req.params.chave} ${lab ? 'voltou para o laboratório' : 'liberado (passa a gerar registros)'}`);
+  res.json({ ok: true });
+});
+
 miscRouter.put('/analiticos/:chave', requireAdmin, async (req, res) => {
   await q('UPDATE analiticos SET ativo=? WHERE chave=?', [req.body?.ativo ? 1 : 0, req.params.chave]);
   await loadCatalog(true);

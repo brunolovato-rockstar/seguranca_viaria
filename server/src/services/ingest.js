@@ -4,7 +4,8 @@ import path from 'node:path';
 import { config } from '../config.js';
 import { q, one } from '../db.js';
 import { broadcast } from '../ws.js';
-import { avaliar } from './laboratorio.js';
+import { avaliar, contarOcorrencia } from './laboratorio.js';
+import { tipoPt } from '../dahua/normalize.js';
 import { registrarPassagem } from './velocidadeMedia.js';
 
 let codeMap = new Map();
@@ -60,6 +61,7 @@ export async function ingest({ camera, origem, ev, imagens = [], raw = '' }) {
   }
   // analíticos que rodam no servidor (Em laboratório) olham a foto antes de decidir se grava — inclusive ANPR não gravado
   avaliar(analiticos, { camera, ev, chave, imagens });
+  pesadoNaEsquerda({ camera, ev, imagens, origem }).catch((e) => console.error('[faixa_direita]', e.message));
   const an = chave ? analiticos.get(chave) : null;
   const semAnpr = chave === 'anpr' && !config.salvarAnpr; // SALVAR_ANPR=0 no .env (servidor com disco limitado)
   const desativado = (an && (!an.ativo || an.laboratorio)) || semAnpr;
@@ -93,6 +95,41 @@ export async function ingest({ camera, origem, ev, imagens = [], raw = '' }) {
   const full = await getEvento(id);
   broadcast('evento', { evento: full });
   return full;
+}
+
+// ---------- Pesado fora da faixa da direita, pela leitura de placa (LPR) ----------
+// Caminhão, carreta ou ônibus lido na faixa mais à esquerda (faixa = número de faixas da câmera; 1 = mais à direita).
+// Em laboratório: só conta. Liberado (fora do laboratório): vira registro de infração com a foto e a placa da leitura.
+const PESADOS_LPR = new Set(['caminhao', 'caminhao-tanque', 'carreta', 'onibus']);
+const semAcento = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const recentesFx = new Map(); // camera|placa → ms (a mesma passagem pode chegar como LPR e como outra infração)
+
+async function pesadoNaEsquerda({ camera, ev, imagens, origem }) {
+  const an = analiticos.get('faixa_direita');
+  const faixas = Number(camera?.faixas || 1);
+  if (!an?.ativo || faixas < 2 || ev.faixa == null || Number(ev.faixa) !== faixas) return;
+  const tipo = tipoPt(ev.tipo_veiculo);
+  if (!PESADOS_LPR.has(semAcento(tipo))) return;
+  const k = `${camera.id}|${ev.placa || ''}|${ev.placa ? '' : new Date(ev.ocorrido_em).getTime()}`;
+  const agora = Date.now();
+  if (recentesFx.get(k) > agora - 60000) return;
+  recentesFx.set(k, agora);
+  if (recentesFx.size > 2000) for (const [kk, t] of recentesFx) if (t < agora - 60000) recentesFx.delete(kk);
+  if (an.laboratorio) { contarOcorrencia('faixa_direita'); return; }
+
+  const dados = { faixa_direita: { faixa: Number(ev.faixa), faixas, tipo, origem: 'leitura de placa (LPR)', codigo_base: String(ev.codigo).slice(0, 80) } };
+  const r = await q(
+    `INSERT INTO eventos (camera_id, chave, codigo_origem, origem, ocorrido_em, placa, placa_confianca, placa_cor, tipo_veiculo, marca, modelo,
+      cor_veiculo, velocidade, faixa, sentido, bbox, dados, status_prf)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'aguardando')`,
+    [camera.id, 'faixa_direita', 'PesadoFaixaEsquerda', origem, ev.ocorrido_em, ev.placa, ev.placa_confianca, ev.placa_cor, ev.tipo_veiculo, ev.marca, ev.modelo || null,
+      ev.cor_veiculo, ev.velocidade, ev.faixa, ev.sentido, ev.bbox ? JSON.stringify(ev.bbox) : null, JSON.stringify(dados)]);
+  const id = r.insertId;
+  if (imagens.length) await saveImages(id, ev.ocorrido_em, imagens);
+  await q('INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?,?,?,?)', [id, 'sistema', 'Detecção recebida',
+    `${camera.codigo} · ${tipo} na faixa ${ev.faixa} de ${faixas} (mais à esquerda)${ev.placa ? ' · OCR ' + ev.placa : ' · placa não lida'} · regra do servidor sobre a leitura de placa`]);
+  import('./clipes.js').then((m) => m.agendarClipe({ id, camera_id: camera.id, ocorrido_em: ev.ocorrido_em })).catch(() => {});
+  broadcast('evento', { evento: await getEvento(id) });
 }
 
 export const EVENT_SELECT = `

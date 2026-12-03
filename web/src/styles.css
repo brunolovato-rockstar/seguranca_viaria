@@ -1141,3 +1141,13 @@ td .im .im-vid svg { width: 11px; height: 11px; }
 .vc-v small { color: var(--dim); font-family: var(--fs, inherit); font-size: 11px; }
 .vc-nota { margin: 10px 0 0; font-size: 12px; color: var(--dim); }
 @media (max-width: 1200px) { .vc-id { grid-template-columns: 160px 1fr; } .vc-kpis { grid-column: 1 / -1; grid-template-columns: repeat(4, 1fr); } }
+/* Laboratório: cartões compactos (nome, descrição e habilitar) */
+.an-val-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.an-val-card { padding: 10px 12px; align-items: flex-start; }
+.an-val-ic { width: 34px; height: 34px; }
+.an-val-ic .i { width: 19px; height: 19px; }
+.an-val-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.an-val-top .toggle { flex: none; cursor: pointer; }
+.an-val-mais { align-self: flex-start; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 11.5px; cursor: pointer; }
+.an-val-mais:hover { color: var(--blue); text-decoration: underline; }
+.an-val-lib { align-self: flex-start; margin-top: 8px; }
