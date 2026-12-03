@@ -30,12 +30,15 @@ async function temposDoTrecho(t) {
 }
 
 /** Passagens em A ainda sem par, dentro do tempo de referência: os veículos "a caminho" de B. */
-async function aCaminho(t, refS, lista = false) {
+async function aCaminho(t, refS, lista = false, velMin = 0) {
   const sql = `FROM passagens p WHERE p.camera_id=? AND p.ocorrido_em >= DATE_SUB(NOW(3), INTERVAL ? SECOND)
                  AND NOT EXISTS (SELECT 1 FROM trecho_pares x WHERE x.trecho_id=? AND x.entrada_id=p.id)`;
   if (!lista) return Number((await one(`SELECT COUNT(*) n ${sql}`, [t.cam_entrada_id, refS, t.id])).n);
-  return q(`SELECT p.id, p.placa, p.ocorrido_em, p.tipo_veiculo ${sql} ORDER BY p.ocorrido_em DESC LIMIT 400`, [t.cam_entrada_id, refS, t.id]);
+  // velMin: só quem passou em A acima dessa velocidade (potenciais infratores da velocidade média)
+  return q(`SELECT p.id, p.placa, p.ocorrido_em, p.tipo_veiculo, p.velocidade, p.faixa ${sql} ${velMin ? 'AND p.velocidade >= ?' : ''}
+            ORDER BY p.ocorrido_em DESC LIMIT 400`, [t.cam_entrada_id, refS, t.id, ...(velMin ? [velMin] : [])]);
 }
+const FAIXAS_VEL = [80, 90, 100, 110, 120];
 
 trechosRouter.get('/:id/a-caminho', async (req, res, next) => {
   try {
@@ -43,7 +46,19 @@ trechosRouter.get('/:id/a-caminho', async (req, res, next) => {
     if (!t) return res.status(404).json({ erro: 'Trecho não encontrado' });
     const tm = await temposDoTrecho(t);
     const agora = Date.now();
-    res.json({ tempo_tipico_s: tm.tipico, tempo_ref_s: tm.ref, veiculos: (await aCaminho(t, tm.ref, true)).map((p) => ({ id: p.id, placa: p.placa, tipo: p.tipo_veiculo, em: p.ocorrido_em, decorrido_s: Math.round((agora - new Date(p.ocorrido_em)) / 1000) })) });
+    const velMin = Math.max(0, Number(req.query.vel_min) || 0);
+    const lista = await aCaminho(t, tm.ref, true, velMin);
+    // quantos a caminho passaram em A acima de cada velocidade (para os botões do filtro)
+    const c = await one(`SELECT COUNT(*) n, SUM(p.velocidade IS NOT NULL) com_vel, ${FAIXAS_VEL.map((v) => `SUM(p.velocidade >= ${v}) v${v}`).join(', ')}
+                           FROM passagens p WHERE p.camera_id=? AND p.ocorrido_em >= DATE_SUB(NOW(3), INTERVAL ? SECOND)
+                            AND NOT EXISTS (SELECT 1 FROM trecho_pares x WHERE x.trecho_id=? AND x.entrada_id=p.id)`, [t.cam_entrada_id, tm.ref, t.id]);
+    res.json({
+      tempo_tipico_s: tm.tipico, tempo_ref_s: tm.ref, vel_min: velMin,
+      total: Number(c.n || 0), com_velocidade: Number(c.com_vel || 0),
+      acima: Object.fromEntries(FAIXAS_VEL.map((v) => [v, Number(c[`v${v}`] || 0)])),
+      veiculos: lista.map((p) => ({ id: p.id, placa: p.placa, tipo: p.tipo_veiculo, em: p.ocorrido_em, vel_a: p.velocidade == null ? null : Number(p.velocidade),
+        faixa: p.faixa, decorrido_s: Math.round((agora - new Date(p.ocorrido_em)) / 1000) })),
+    });
   } catch (e) { next(e); }
 });
 

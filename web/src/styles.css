@@ -1187,3 +1187,46 @@ td .im .im-vid svg { width: 11px; height: 11px; }
 .tm-cam-m span { font-size: 11.5px; color: var(--dim); }
 .tm-cam-faixa { grid-column: 2; position: relative; height: 10px; border-radius: 3px; background: var(--mute-bg); overflow: hidden; }
 .tm-cam-faixa i { position: absolute; top: 0; bottom: 0; }
+/* Mapa: acompanhar um veículo no trecho */
+.vm-pop .vm-pop-dica { color: var(--blue); font-size: 11px; margin-top: 2px; }
+.vm-carro { width: 22px; height: 36px; filter: drop-shadow(0 2px 4px rgba(0,0,0,.45)); cursor: default; }
+.vm-carro svg { width: 100%; height: 100%; display: block; }
+.vm-busca { position: relative; display: flex; flex-direction: column; gap: 4px; margin: -2px 0 10px; }
+.vm-busca input { height: 32px; font-family: var(--fm); letter-spacing: .05em; text-transform: uppercase; }
+.vm-busca small { font-size: 11.5px; }
+.vm-busca-l { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line2); border-radius: 5px; padding: 4px; background: var(--panel); }
+.vm-busca-l button { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 0; background: none; border-radius: 4px; cursor: pointer; text-align: left; font-size: 12px; color: var(--muted); }
+.vm-busca-l button:hover { background: var(--panel2); }
+.vm-busca-l > span { font-size: 12px; padding: 4px 6px; }
+.vm-seg { display: flex; flex-direction: column; gap: 8px; margin: -2px 0 12px; padding: 10px 12px; border: 1px solid var(--blue); border-radius: 6px; background: var(--acc-bg); }
+.vm-seg.perdido { border-color: var(--line2); background: var(--panel2); }
+.vm-seg.ok { border-color: var(--ok); background: var(--ok-bg); }
+.vm-seg.ok.bad { border-color: var(--bad); background: var(--bad-bg); }
+.vm-seg.ok.warn { border-color: var(--warn); background: var(--warn-bg); }
+.vm-seg-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vm-seg-h .btn { margin-left: auto; }
+.vm-seg-ic { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--blue); color: #fff; }
+.vm-seg-ic svg { width: 15px; height: 15px; }
+.vm-seg p { margin: 0; font-size: 12.5px; }
+.vm-seg > small { font-size: 11px; }
+.vm-seg-g { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.vm-seg-g small { display: block; font-size: 11px; color: var(--muted); }
+.vm-seg-g b { font-family: var(--fm); font-size: 14px; }
+.vm-seg > .btn { align-self: flex-start; }
+.vm-busca input { padding: 0 10px; }
+.vm-busca input::placeholder { text-transform: none; letter-spacing: 0; font-family: var(--fs, inherit); }
+/* Mapa: filtro por velocidade em A (potenciais infratores) */
+.vm-fvel { display: flex; flex-direction: column; gap: 6px; margin: -2px 0 12px; }
+.vm-fvel > small { font-size: 11.5px; color: var(--muted); }
+.vm-fvel .segtabs { display: flex; flex-wrap: wrap; }
+.vm-fvel .segtabs button { height: 28px; padding: 0 8px; font-size: 12px; }
+.vm-fvel .segtabs button i { font-style: normal; font-size: 10.5px; color: var(--dim); margin-left: 3px; }
+.vm-fvel .segtabs button.on i { color: inherit; opacity: .8; }
+.vm-fvel .segtabs button:disabled { opacity: .4; cursor: not-allowed; }
+.vm-pot { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--bad); border-radius: 6px; background: var(--bad-bg); }
+.vm-pot > b { font-size: 12.5px; color: var(--bad); }
+.vm-pot > small { font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+.vm-pot button { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; align-items: center; padding: 4px 6px; border: 0; background: var(--panel); border-radius: 4px; cursor: pointer; text-align: left; }
+.vm-pot button:hover { outline: 1px solid var(--bad); }
+.vm-pot button em { font-style: normal; font-family: var(--fm); font-weight: 700; color: var(--bad); font-size: 13px; }
+.vm-pot button span { font-size: 11.5px; color: var(--muted); text-align: right; }
