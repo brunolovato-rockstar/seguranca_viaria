@@ -46,6 +46,11 @@ await addEnum('eventos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','i
 await addEnum('eventos_brutos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','itscam') NOT NULL");
 await addCol('analiticos', 'execucao', "ENUM('camera','servidor') NOT NULL DEFAULT 'camera'");
 await addCol('analiticos', 'gatilho', 'VARCHAR(300) NULL');
+// Histórico do veículo: busca das passagens pela placa
+{
+  const [[ix]] = await conn.query("SELECT COUNT(*) n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=? AND TABLE_NAME='passagens' AND INDEX_NAME='ix_pass_placa'", [name]);
+  if (!ix.n) { await conn.query('ALTER TABLE passagens ADD INDEX ix_pass_placa (placa, ocorrido_em)'); console.log('→ Índice passagens.ix_pass_placa criado'); }
+}
 // Clipe de vídeo automático da infração
 await addCol('eventos', 'clipe', 'VARCHAR(200) NULL');
 await addCol('eventos', 'clipe_offset_s', 'DECIMAL(5,1) NULL');

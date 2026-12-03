@@ -207,6 +207,7 @@ CREATE TABLE IF NOT EXISTS passagens (
   evento_id       BIGINT UNSIGNED NULL,          -- registro (LPR ou infração) desta passagem, quando existe
   INDEX ix_pass_cam (camera_id, placa, ocorrido_em),
   INDEX ix_pass_data (ocorrido_em),
+  INDEX ix_pass_placa (placa, ocorrido_em),
   CONSTRAINT fk_pass_cam FOREIGN KEY (camera_id) REFERENCES cameras(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

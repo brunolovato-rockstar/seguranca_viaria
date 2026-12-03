@@ -19,6 +19,7 @@ const Mapa = lazy(() => import('./pages/Mapa.jsx')); // Mapbox só carrega ao ab
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const VelocidadeMedia = lazy(() => import('./pages/VelocidadeMedia.jsx'));
 const Trafego = lazy(() => import('./pages/Trafego.jsx'));
+const Veiculo = lazy(() => import('./pages/Veiculo.jsx'));
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -131,6 +132,7 @@ function Shell() {
         <L to="/ao-vivo" icon="live">Vídeo Ao Vivo</L>
         <L to="/gravacoes" icon="film">Gravações</L>
         <L to="/registros" icon="records">Registros</L>
+        <L to="/veiculo" icon="plate">Consulta de placa</L>
         <L to="/mapa" icon="map">Mapa</L>
         <L to="/velocidade-media" icon="avgspeed">Velocidade Média</L>
         <L to="/trafego" icon="traffic">Tráfego (SAT)</L>
@@ -154,6 +156,8 @@ function Shell() {
           <Route path="/mapa" element={<Suspense fallback={<div className="empty">Carregando mapa…</div>}><Mapa /></Suspense>} />
           <Route path="/velocidade-media" element={<Suspense fallback={<div className="empty">Carregando…</div>}><VelocidadeMedia /></Suspense>} />
           <Route path="/trafego" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Trafego /></Suspense>} />
+          <Route path="/veiculo" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Veiculo /></Suspense>} />
+          <Route path="/veiculo/:placa" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Veiculo /></Suspense>} />
           <Route path="/cameras" element={<Cameras />} />
           <Route path="/analiticos" element={<Analiticos />} />
           <Route path="/diagnostico" element={<Diagnostico />} />
@@ -223,7 +227,7 @@ function DiscoLateral() {
 }
 
 const TELAS = {
-  '/dashboard': 'Dashboard', '/ao-vivo': 'Vídeo Ao Vivo', '/gravacoes': 'Gravações', '/registros': 'Registros', '/mapa': 'Mapa',
+  '/dashboard': 'Dashboard', '/ao-vivo': 'Vídeo Ao Vivo', '/gravacoes': 'Gravações', '/registros': 'Registros', '/veiculo': 'Consulta de placa', '/mapa': 'Mapa',
   '/velocidade-media': 'Velocidade Média', '/trafego': 'Tráfego', '/cameras': 'Câmeras', '/analiticos': 'Analíticos',
   '/diagnostico': 'Diagnóstico', '/log-acesso': 'Log de Acesso', '/usuarios': 'Usuários', '/integracao-prf': 'Integração PRF', '/configuracoes': 'Configurações',
 };

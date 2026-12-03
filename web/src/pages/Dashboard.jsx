@@ -376,11 +376,11 @@ export default function Dashboard() {
           </div>
 
           <div className="db-row r3">
-            <Card title="Placas reincidentes" sub="2 ou mais infrações no período · clique para abrir a última">
+            <Card title="Placas reincidentes" sub="2 ou mais infrações no período · clique para ver o histórico da placa">
               {d.reincidentes.length ? (
                 <div className="db-reinc">
                   {d.reincidentes.map((r) => (
-                    <button key={r.placa} className="db-ri" onClick={() => setOpen({ id: r.ultimo_id, ids: d.reincidentes.map((x) => x.ultimo_id) })}>
+                    <button key={r.placa} className="db-ri" onClick={() => nav(`/veiculo/${r.placa}`)}>
                       <Plate p={r.placa} />
                       <span className="db-rin"><b>{r.n}</b> infrações</span>
                       <span className="db-ric">{r.chaves.map((c) => <Icon key={c} n={AN_ICON[c]} style={{ color: groupOf(d.analiticos.find((a) => a.chave === c)?.grupo).c }} />)}</span>

@@ -187,7 +187,8 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
                     <>
                       <small>Placa{corrigida && <span className="tag-ed">corrigida</span>}</small>
                       <div className="pl-row"><Plate p={ev.placa} lg />{ev.placa_confianca != null && !corrigida && <span className="muted" style={{ fontSize: 12 }}>{ev.placa_confianca}%</span>}
-                        <button className="btn sm" onClick={() => setEdit({ placa: ev.placa || '', motivo: MOTIVOS[0], erro: '' })}><Icon n="edit" />{ev.placa ? 'Corrigir' : 'Informar'}</button></div>
+                        <button className="btn sm" onClick={() => setEdit({ placa: ev.placa || '', motivo: MOTIVOS[0], erro: '' })}><Icon n="edit" />{ev.placa ? 'Corrigir' : 'Informar'}</button>
+                        {ev.placa && <button className="btn sm" onClick={() => { onClose(); nav(`/veiculo/${ev.placa}`); }} title="Todas as passagens e infrações desta placa"><Icon n="history" />Histórico da placa</button>}</div>
                       {corrigida && <div className="ocr">OCR: <s className="mono">{ev.placa_ocr === 'NAO_LIDA' ? 'não lida' : ev.placa_ocr}</s>{ultimaCorr && ` · por ${ultimaCorr.usuario_txt}`}</div>}
                     </>
                   )}

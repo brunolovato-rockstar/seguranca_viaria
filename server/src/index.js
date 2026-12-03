@@ -15,6 +15,7 @@ import { trechosRouter } from './routes/trechos.js';
 import { satRouter } from './routes/sat.js';
 import { gravacoesRouter } from './routes/gravacoes.js';
 import { prfRouter } from './routes/prf.js';
+import { veiculosRouter } from './routes/veiculos.js';
 import { integracaoRouter } from './routes/integracao.js';
 import { iniciarGravacoes } from './services/gravacao.js';
 import { iniciarClipes } from './services/clipes.js';
@@ -54,6 +55,7 @@ app.use('/api/sistema', requireAuth, sistemaRouter);
 app.use('/api/trechos', requireAuth, trechosRouter);
 app.use('/api/sat', requireAuth, satRouter);
 app.use('/api/gravacoes', requireAuth, gravacoesRouter);
+app.use('/api/veiculos', requireAuth, veiculosRouter);
 app.use('/api', requireAuth, miscRouter);
 app.use('/media', requireAuth, express.static(config.storageDir, { maxAge: '7d' }));
 
