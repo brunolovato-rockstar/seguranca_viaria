@@ -1,6 +1,6 @@
 // API de integração com a PRF (v1): a PRF consulta por GET as infrações já validadas por um agente.
 // Acesso por token próprio (não é login de usuário): Authorization: Bearer <token>, gerado em Sistema → Integração PRF.
-// Dicionário de dados: docs/Dicionario_Integracao_PRF_v1.1.pdf
+// Dicionário de dados: docs/Dicionario_Integracao_PRF_v1.2.pdf
 import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import { q, one } from '../db.js';
 import { config } from '../config.js';
 
 export const prfRouter = express.Router();
-const VERSAO = '1.1';
+const VERSAO = '1.2';
 
 export const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 
@@ -52,7 +52,7 @@ prfRouter.use(exigeToken);
 // ---------- consulta ----------
 const SELECT = `
   SELECT e.id, e.chave, a.nome AS analitico_nome, e.ocorrido_em, e.placa, e.placa_ocr, e.tipo_veiculo, e.marca, e.modelo, e.cor_veiculo,
-         e.velocidade, e.faixa, e.sentido, e.dados, e.validado_em, e.prf_fila_em, e.status_prf,
+         e.velocidade, e.faixa, e.sentido, e.dados, e.validado_em, e.prf_fila_em, e.status_prf, e.clipe, e.clipe_offset_s,
          c.codigo AS camera, c.rodovia, c.km, c.pista, c.latitude, c.longitude, c.limite_kmh,
          u.usuario AS validado_por
     FROM eventos e
@@ -108,6 +108,8 @@ async function montar(req, rows) {
       liberado_em: iso(r.prf_fila_em, true),
       reenvio: !!(r.status_prf === 'fila' && r.jaEntregue),
       imagens: (porEv.get(r.id) || []).map((_, n) => `${base}/${r.id}/imagens/${n + 1}.jpg`),
+      video: r.clipe ? `${base}/${r.id}/video.mp4` : null,
+      video_infracao_s: r.clipe ? num(r.clipe_offset_s) : null,
     };
   });
 }
@@ -183,6 +185,19 @@ prfRouter.get('/registros/:id(\\d+)/imagens/:n(\\d+).jpg', envolve(async (req, r
   registrar(req, 1);
   res.type('image/jpeg').set('Cache-Control', 'private, max-age=86400');
   fs.createReadStream(arq).pipe(res);
+}));
+
+prfRouter.get('/registros/:id(\\d+)/video.mp4', envolve(async (req, res) => {
+  const r = await one(`SELECT e.clipe FROM eventos e JOIN analiticos a ON a.chave=e.chave AND a.infracao=1
+                       WHERE e.id=? AND e.status_validacao='validado' AND e.status_prf IN ('fila','enviado')`, [Number(req.params.id)]);
+  const arq = r?.clipe && path.resolve(config.storageDir, r.clipe);
+  if (!arq || !arq.startsWith(path.resolve(config.storageDir) + path.sep) || !fs.existsSync(arq)) {
+    registrar(req, 0, 404);
+    return res.status(404).json({ erro: 'Este registro não tem clipe de vídeo.' });
+  }
+  registrar(req, 1);
+  res.set('Cache-Control', 'private, max-age=86400');
+  return res.sendFile(arq); // aceita Range (o player avança e volta)
 }));
 
 prfRouter.use((req, res) => res.status(404).json({ erro: 'Rota não existe. Veja /api/prf/v1/registros no dicionário de dados.' }));

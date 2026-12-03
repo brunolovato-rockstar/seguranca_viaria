@@ -46,6 +46,10 @@ await addEnum('eventos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','i
 await addEnum('eventos_brutos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','itscam') NOT NULL");
 await addCol('analiticos', 'execucao', "ENUM('camera','servidor') NOT NULL DEFAULT 'camera'");
 await addCol('analiticos', 'gatilho', 'VARCHAR(300) NULL');
+// Clipe de vídeo automático da infração
+await addCol('eventos', 'clipe', 'VARCHAR(200) NULL');
+await addCol('eventos', 'clipe_offset_s', 'DECIMAL(5,1) NULL');
+await addCol('eventos', 'clipe_bytes', 'INT UNSIGNED NULL');
 // Integração PRF: momento em que o registro ficou disponível para a API (validação ou reenvio após correção)
 await addCol('eventos', 'prf_fila_em', 'DATETIME(3) NULL');
 {

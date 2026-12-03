@@ -119,6 +119,9 @@ CREATE TABLE IF NOT EXISTS eventos (
   validado_em      DATETIME     NULL,
   status_prf       ENUM('na','aguardando','fila','enviado','erro') NOT NULL DEFAULT 'aguardando',
   prf_fila_em      DATETIME(3)  NULL,              -- quando ficou disponível para a API da PRF
+  clipe            VARCHAR(200) NULL,              -- clipe de vídeo da infração (relativo a STORAGE_DIR)
+  clipe_offset_s   DECIMAL(5,1) NULL,              -- segundo do clipe em que a infração acontece
+  clipe_bytes      INT UNSIGNED NULL,
   INDEX ix_ev_data (ocorrido_em),
   INDEX ix_ev_camera (camera_id, ocorrido_em),
   INDEX ix_ev_placa (placa),
@@ -321,4 +324,13 @@ CREATE TABLE IF NOT EXISTS api_log (
   ms       INT UNSIGNED NULL,
   INDEX ix_apilog_em (em),
   CONSTRAINT fk_apilog_token FOREIGN KEY (token_id) REFERENCES api_tokens(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Configurações alteradas pela tela Sistema → Configurações (sobrepõem o .env; sem linha = vale o .env)
+CREATE TABLE IF NOT EXISTS configuracoes (
+  chave          VARCHAR(60)  NOT NULL PRIMARY KEY,
+  valor          VARCHAR(500) NOT NULL,            -- JSON
+  atualizado_por INT UNSIGNED NULL,
+  atualizado_em  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_cfg_usuario FOREIGN KEY (atualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

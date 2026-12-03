@@ -13,6 +13,7 @@ import LogAcesso from './pages/LogAcesso.jsx';
 import Usuarios from './pages/Usuarios.jsx';
 import Gravacoes from './pages/Gravacoes.jsx';
 import IntegracaoPRF from './pages/IntegracaoPRF.jsx';
+import Configuracoes from './pages/Configuracoes.jsx';
 
 const Mapa = lazy(() => import('./pages/Mapa.jsx')); // Mapbox só carrega ao abrir o mapa
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
@@ -141,6 +142,7 @@ function Shell() {
         <L to="/log-acesso" icon="log">Log de Acesso</L>
         {user.perfil === 'admin' && <L to="/usuarios" icon="users">Usuários</L>}
         {user.perfil === 'admin' && <L to="/integracao-prf" icon="plug">Integração PRF</L>}
+        {user.perfil === 'admin' && <L to="/configuracoes" icon="gear">Configurações</L>}
         <DiscoLateral />
       </nav>
       <main>
@@ -158,6 +160,7 @@ function Shell() {
           <Route path="/log-acesso" element={<LogAcesso />} />
           <Route path="/usuarios" element={<Usuarios />} />
           <Route path="/integracao-prf" element={<IntegracaoPRF />} />
+          <Route path="/configuracoes" element={<Configuracoes />} />
           <Route path="*" element={<Navigate to="/ao-vivo" replace />} />
         </Routes>
       </main>
@@ -184,6 +187,7 @@ function DiscoLateral() {
   const s = d.sistema || {};
   const partes = [
     { k: 'grav', nome: 'Gravações', v: s.gravacoes },
+    { k: 'clip', nome: 'Clipes das infrações', v: s.clipes },
     { k: 'img', nome: 'Fotos dos registros', v: s.imagens },
     { k: 'db', nome: 'Banco de dados', v: s.banco },
   ];
@@ -221,7 +225,7 @@ function DiscoLateral() {
 const TELAS = {
   '/dashboard': 'Dashboard', '/ao-vivo': 'Vídeo Ao Vivo', '/gravacoes': 'Gravações', '/registros': 'Registros', '/mapa': 'Mapa',
   '/velocidade-media': 'Velocidade Média', '/trafego': 'Tráfego', '/cameras': 'Câmeras', '/analiticos': 'Analíticos',
-  '/diagnostico': 'Diagnóstico', '/log-acesso': 'Log de Acesso', '/usuarios': 'Usuários', '/integracao-prf': 'Integração PRF',
+  '/diagnostico': 'Diagnóstico', '/log-acesso': 'Log de Acesso', '/usuarios': 'Usuários', '/integracao-prf': 'Integração PRF', '/configuracoes': 'Configurações',
 };
 const mbps = (b) => (b == null ? '—' : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0).replace('.', ',')} Mbps`);
 const haQuanto = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)} h ${m % 60} min`; };

@@ -7,8 +7,6 @@ import { config } from '../config.js';
 import { gravacoesAtivas } from './gravacao.js';
 
 const conexoes = new Map(); // socket → { id, usuario, nome, perfil, ip, desde, pagina, ultimo }
-const ALERTA_USUARIOS = Number(process.env.PRESENCA_ALERTA_USUARIOS || 15);
-const REDE_LIMITE_MBPS = Number(process.env.REDE_LIMITE_MBPS || 0); // 0 = não sabemos o limite do link
 
 export function entrou(socket, user, req) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim().replace(/^::ffff:/, '');
@@ -95,7 +93,7 @@ export async function resumo(user) {
     porUsuario.set(c.usuario, u);
   }
   const vendoVideo = await lerVideo();
-  const usoRede = REDE_LIMITE_MBPS && carga.tx != null ? Math.round((carga.tx / (REDE_LIMITE_MBPS * 1e6)) * 100) : null;
+  const usoRede = config.redeLimiteMbps && carga.tx != null ? Math.round((carga.tx / (config.redeLimiteMbps * 1e6)) * 100) : null;
   const motivos = [];
   let nivel = 'ok';
   const peso = { ok: 0, warn: 1, bad: 2 };
@@ -103,7 +101,7 @@ export async function resumo(user) {
   if (carga.cpu >= 90) marca('bad', `CPU em ${carga.cpu}%`); else if (carga.cpu >= 70) marca('warn', `CPU em ${carga.cpu}%`);
   if (carga.mem >= 92) marca('bad', `memória em ${carga.mem}%`); else if (carga.mem >= 85) marca('warn', `memória em ${carga.mem}%`);
   if (usoRede != null) { if (usoRede >= 90) marca('bad', `rede em ${usoRede}% do link`); else if (usoRede >= 70) marca('warn', `rede em ${usoRede}% do link`); }
-  if (porUsuario.size >= ALERTA_USUARIOS) marca('warn', `${porUsuario.size} ${porUsuario.size === 1 ? 'usuário' : 'usuários'} online`);
+  if (porUsuario.size >= config.presencaAlertaUsuarios) marca('warn', `${porUsuario.size} ${porUsuario.size === 1 ? 'usuário' : 'usuários'} online`);
   return {
     usuarios: porUsuario.size,
     abas: lista.length,
@@ -111,9 +109,9 @@ export async function resumo(user) {
     gravando: gravacoesAtivas().length,
     servidor: {
       cpu: carga.cpu, mem: carga.mem, nucleos: os.cpus().length, mem_total: os.totalmem(), carga_1m: +os.loadavg()[0].toFixed(2),
-      rede_tx: carga.tx, rede_rx: carga.rx, pico_tx: carga.picoTx, pico_rx: carga.picoRx, rede_limite_mbps: REDE_LIMITE_MBPS || null, rede_uso: usoRede,
+      rede_tx: carga.tx, rede_rx: carga.rx, pico_tx: carga.picoTx, pico_rx: carga.picoRx, rede_limite_mbps: config.redeLimiteMbps || null, rede_uso: usoRede,
     },
-    nivel, motivos, alerta_usuarios: ALERTA_USUARIOS,
+    nivel, motivos, alerta_usuarios: config.presencaAlertaUsuarios,
     // a lista com nomes e IPs só para administrador
     lista: user?.perfil === 'admin'
       ? [...porUsuario.values()].sort((a, b) => a.desde - b.desde).map((u) => ({ ...u, ips: [...u.ips], paginas: [...u.paginas] }))

@@ -89,6 +89,7 @@ export async function ingest({ camera, origem, ev, imagens = [], raw = '' }) {
     id, 'sistema', 'Detecção recebida', `${camera?.codigo || 'sem câmera'} · ${an?.nome || chave}${ev.placa ? ' · OCR ' + ev.placa : ' · placa não lida'}`,
   ]);
   registrarPassagem({ camera, ev, imagens, eventoId: id });
+  if (an?.infracao && camera?.id) import('./clipes.js').then((m) => m.agendarClipe({ id, camera_id: camera.id, ocorrido_em: ev.ocorrido_em })).catch(() => {});
   const full = await getEvento(id);
   broadcast('evento', { evento: full });
   return full;
@@ -111,7 +112,7 @@ export async function attachImages(rows) {
     if (!by.has(i.evento_id)) by.set(i.evento_id, []);
     by.get(i.evento_id).push({ tipo: i.tipo, url: '/media/' + i.caminho });
   }
-  for (const r of rows) r.imagens = by.get(r.id) || [];
+  for (const r of rows) { r.imagens = by.get(r.id) || []; r.clipe_url = r.clipe ? `/media/${r.clipe}` : null; }
   return rows;
 }
 

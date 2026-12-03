@@ -10,6 +10,7 @@ import { requireAdmin } from '../auth.js';
 import { lerLogs, arquivoHoje } from '../services/logbuf.js';
 import { getStatus, reconectar, getCaptura } from '../services/cameraManager.js';
 import { config } from '../config.js';
+import { GRUPOS, listarConfiguracoes, alterarConfiguracao, restaurarConfiguracao } from '../services/configuracoes.js';
 
 export const sistemaRouter = express.Router();
 sistemaRouter.use(requireAdmin);
@@ -71,6 +72,20 @@ sistemaRouter.get('/status', async (req, res) => {
     acoes: { vpn: !!VPN_RESTART, reiniciar: SERVER_RESTART ? 'comando' : RESTART_BY_EXIT ? 'saida' : null },
   });
 });
+
+// Configurações do sistema (tela Sistema → Configurações)
+const resp = (fn) => async (req, res) => {
+  try { await fn(req, res); } catch (e) { res.status(e.status || 500).json({ erro: e.message }); }
+};
+sistemaRouter.get('/configuracoes', resp(async (req, res) => res.json({ grupos: GRUPOS, itens: await listarConfiguracoes() })));
+sistemaRouter.put('/configuracoes/:chave', resp(async (req, res) => {
+  await alterarConfiguracao(req.params.chave, req.body?.valor, req.user);
+  res.json({ grupos: GRUPOS, itens: await listarConfiguracoes() });
+}));
+sistemaRouter.delete('/configuracoes/:chave', resp(async (req, res) => {
+  await restaurarConfiguracao(req.params.chave, req.user);
+  res.json({ grupos: GRUPOS, itens: await listarConfiguracoes() });
+}));
 
 sistemaRouter.get('/logs', (req, res) => {
   res.json(lerLogs({ desde: Number(req.query.desde) || 0, limite: Math.min(Number(req.query.limite) || 500, 3000), nivel: req.query.nivel || '' }));

@@ -27,6 +27,16 @@ export const config = {
   gravacaoRetencaoDias: Math.max(1, Number(process.env.GRAVACAO_RETENCAO_DIAS || 30)),
   gravacaoMinLivreGB: Math.max(0, Number(process.env.GRAVACAO_MIN_LIVRE_GB || 2)),
   ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg',
+  // Clipe de vídeo automático em cada infração (precisa de ffmpeg e go2rtc; só câmeras com URL RTSP)
+  clipesAtivo: process.env.CLIPES !== '0',
+  clipesPreS: Math.max(1, Number(process.env.CLIPES_ANTES_S || 5)),
+  clipesPosS: Math.max(1, Number(process.env.CLIPES_DEPOIS_S || 5)),
+  clipesBufferS: Math.max(60, Number(process.env.CLIPES_BUFFER_S || 180)),
+  clipesRetencaoDias: Math.max(1, Number(process.env.CLIPES_RETENCAO_DIAS || 15)),
+  go2rtcRtsp: process.env.GO2RTC_RTSP || 'rtsp://127.0.0.1:8554',
+  // Selo "online" do topo: aviso de servidor carregado e velocidade do link (0 = não mostrar o % de rede)
+  presencaAlertaUsuarios: Math.max(1, Number(process.env.PRESENCA_ALERTA_USUARIOS || 15)),
+  redeLimiteMbps: Math.max(0, Number(process.env.REDE_LIMITE_MBPS || 0)),
   mapboxToken: process.env.MAPBOX_TOKEN || '',
   // 0 = não grava leituras de placa (ANPR): nem registro, nem fotos, nem o texto bruto. Infrações continuam normais.
   salvarAnpr: process.env.SALVAR_ANPR !== '0',

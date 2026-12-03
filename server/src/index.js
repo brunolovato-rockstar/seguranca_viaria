@@ -17,6 +17,8 @@ import { gravacoesRouter } from './routes/gravacoes.js';
 import { prfRouter } from './routes/prf.js';
 import { integracaoRouter } from './routes/integracao.js';
 import { iniciarGravacoes } from './services/gravacao.js';
+import { iniciarClipes } from './services/clipes.js';
+import { carregarConfiguracoes } from './services/configuracoes.js';
 import { iniciarLimpezaSat } from './services/sat.js';
 import { iniciarLimpeza } from './services/velocidadeMedia.js';
 import { itsapiRouter } from './dahua/itsapi.js';
@@ -79,11 +81,13 @@ server.listen(config.port, async () => {
   console.log(`\n  POC Segurança Viária · API em http://localhost:${config.port}`);
   try {
     await pool.query('SELECT 1');
+    await carregarConfiguracoes(); // ajustes da tela Configurações por cima do .env
     await loadCatalog(true);
     await startAll();
     iniciarLimpeza();
     iniciarLimpezaSat();
     iniciarGravacoes();
+    iniciarClipes();
   } catch (e) {
     console.error('  Banco indisponível:', e.message, '\n  Rode "npm run db:init" e confira o .env');
   }

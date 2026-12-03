@@ -184,6 +184,7 @@ async function gerarInfracao(t, entrada, saida, { tempo, vel, aproximado }) {
                      VALUES (?, 'vel_media', 'VelocidadeMediaTrecho', 'http_api', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aguardando')`,
     [t.cam_saida_id, saida.ocorrido_em, saida.placa, saida.placa_confianca, saida.tipo_veiculo, saida.marca, saida.cor_veiculo, Math.round(vel), saida.faixa, JSON.stringify(dados)]);
   const id = r.insertId;
+  import('./clipes.js').then((m) => m.agendarClipe({ id, camera_id: t.cam_saida_id, ocorrido_em: saida.ocorrido_em })).catch(() => {});
   // fotos: entrada primeiro, depois saída (mesmos arquivos dos registros LPR, sem duplicar)
   for (const i of A.imagens) await q('INSERT INTO evento_imagens (evento_id, tipo, caminho) VALUES (?,?,?)', [id, i.tipo === 'placa' ? 'placa' : 'evento', i.caminho]);
   for (const i of B.imagens) await q('INSERT INTO evento_imagens (evento_id, tipo, caminho) VALUES (?,?,?)', [id, i.tipo === 'placa' ? 'placa' : 'evento', i.caminho]);

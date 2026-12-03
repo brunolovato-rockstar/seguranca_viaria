@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { useApp } from '../App.jsx';
 import { Head, Icon, copiarTexto, fmtDT } from '../ui.jsx';
 
-const DICIONARIO = '/docs/Dicionario_Integracao_PRF_v1.1.pdf';
+const DICIONARIO = '/docs/Dicionario_Integracao_PRF_v1.2.pdf';
 
 export default function IntegracaoPRF() {
   const { toast } = useApp();

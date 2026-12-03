@@ -172,7 +172,7 @@ function Lista() {
               {!data.items.length && <tr><td colSpan={11} className="empty">Nenhum registro.</td></tr>}
               {data.items.map((e) => (
                 <tr key={e.id} className="click" onClick={() => setOpen(e.id)}>
-                  <td><div className="im" style={{ backgroundImage: e.imagens[0] ? `url(${media(e.imagens[0].url)})` : 'none' }} /></td>
+                  <td><div className="im" style={{ backgroundImage: e.imagens[0] ? `url(${media(e.imagens[0].url)})` : 'none' }}>{e.clipe_url && <span className="im-vid" title="Tem clipe de vídeo"><Icon n="film" /></span>}</div></td>
                   <td className="mono">#{e.id}</td>
                   <td className="mono">{fmtDT(e.ocorrido_em)}</td>
                   <td>{e.camera_codigo}</td>

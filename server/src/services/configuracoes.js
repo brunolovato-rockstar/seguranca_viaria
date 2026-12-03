@@ -1,0 +1,99 @@
+// Configurações do sistema (tela Sistema → Configurações, só administrador).
+// O .env continua dando os valores padrão; o que o administrador muda na tela fica no banco (tabela configuracoes),
+// vale na hora (sem reiniciar) e sobrevive a reinícios e atualizações.
+import { q } from '../db.js';
+import { config } from '../config.js';
+import { getCaptura, setCaptura } from './cameraManager.js';
+
+const padraoEnv = {}; // valor de cada chave vindo do .env (antes de qualquer mudança pela tela)
+
+/** O que aparece na tela. tipo: 'bool' | 'int'. get/set especiais quando o valor não mora no config. */
+export const DEFS = [
+  { grupo: 'video', chave: 'clipesAtivo', tipo: 'bool', nome: 'Clipe de vídeo em cada infração',
+    desc: 'Guarda os últimos minutos do vídeo de cada câmera com RTSP e salva um MP4 curto junto de cada infração (aba "Vídeo da infração" e API da PRF).',
+    aplicar: async () => (await import('./clipes.js')).aplicarClipes() },
+  { grupo: 'video', chave: 'clipesPreS', tipo: 'int', min: 1, max: 30, unidade: 's', nome: 'Clipe: segundos antes da infração', depende: 'clipesAtivo' },
+  { grupo: 'video', chave: 'clipesPosS', tipo: 'int', min: 1, max: 30, unidade: 's', nome: 'Clipe: segundos depois da infração', depende: 'clipesAtivo' },
+  { grupo: 'video', chave: 'clipesRetencaoDias', tipo: 'int', min: 1, max: 365, unidade: 'dias', nome: 'Guardar clipes de infrações não validadas por',
+    desc: 'Clipes de infrações validadas nunca são apagados (são prova).', depende: 'clipesAtivo' },
+  { grupo: 'video', chave: 'gravacaoMaxMin', tipo: 'int', min: 1, max: 240, unidade: 'min', nome: 'Duração máxima de uma gravação (Ao Vivo → Gravar vídeo)' },
+  { grupo: 'video', chave: 'gravacaoRetencaoDias', tipo: 'int', min: 1, max: 365, unidade: 'dias', nome: 'Guardar gravações por' },
+  { grupo: 'video', chave: 'gravacaoMinLivreGB', tipo: 'int', min: 0, max: 2000, unidade: 'GB', nome: 'Espaço livre mínimo para gravar',
+    desc: 'Abaixo disso, novas gravações e clipes são recusados para o disco não encher.' },
+
+  { grupo: 'registros', chave: 'captura', tipo: 'bool', nome: 'Captura de eventos das câmeras',
+    desc: 'Desligada, o vídeo ao vivo continua, mas nenhum evento vira registro. É o mesmo botão da tela Vídeo Ao Vivo.',
+    get: () => getCaptura(), set: (v) => setCaptura(v), semPadrao: true },
+  { grupo: 'registros', chave: 'salvarAnpr', tipo: 'bool', nome: 'Salvar todas as leituras de placa (LPR)',
+    desc: 'Desligado, só as infrações viram registro. As placas lidas continuam sendo usadas na velocidade média, mas as passagens sem infração não ficam guardadas (economiza disco).' },
+  { grupo: 'registros', chave: 'satRetencaoDias', tipo: 'int', min: 1, max: 90, unidade: 'dias', nome: 'Guardar os veículos individuais do SAT por',
+    desc: 'Os totais de 5 em 5 minutos (gráficos do Tráfego) ficam sempre.' },
+
+  { grupo: 'uso', chave: 'presencaAlertaUsuarios', tipo: 'int', min: 1, max: 1000, unidade: 'usuários', nome: 'Avisar "servidor carregado" a partir de' },
+  { grupo: 'uso', chave: 'redeLimiteMbps', tipo: 'int', min: 0, max: 100000, unidade: 'Mbps', nome: 'Velocidade de saída do link do servidor',
+    desc: 'Usada para mostrar o % de uso da rede no topo. 0 = não mostrar.' },
+];
+export const GRUPOS = { video: 'Vídeo', registros: 'Registros e dados', uso: 'Uso do sistema' };
+
+const def = (k) => DEFS.find((d) => d.chave === k);
+const ler = (d) => (d.get ? d.get() : config[d.chave]);
+async function gravar(d, v) { if (d.set) await d.set(v); else config[d.chave] = v; }
+
+function validar(d, bruto) {
+  if (d.tipo === 'bool') return bruto === true || bruto === 'true' || bruto === 1 || bruto === '1';
+  const n = Math.round(Number(bruto));
+  if (!Number.isFinite(n)) throw Object.assign(new Error(`${d.nome}: informe um número.`), { status: 400 });
+  if (n < d.min || n > d.max) throw Object.assign(new Error(`${d.nome}: use um valor entre ${d.min} e ${d.max}.`), { status: 400 });
+  return n;
+}
+
+/** Na subida do servidor: guarda os padrões do .env e aplica o que estiver salvo no banco. */
+export async function carregarConfiguracoes() {
+  for (const d of DEFS) if (!d.semPadrao) padraoEnv[d.chave] = config[d.chave];
+  let rows = [];
+  try { rows = await q('SELECT chave, valor FROM configuracoes'); } catch { return; } // tabela ainda não criada (rode db:init)
+  for (const r of rows) {
+    const d = def(r.chave);
+    if (!d || d.semPadrao) continue;
+    try { await gravar(d, validar(d, JSON.parse(r.valor))); } catch { /* valor antigo inválido: fica o do .env */ }
+  }
+  if (rows.length) console.log(`[configurações] ${rows.length} ajuste(s) da tela aplicados sobre o .env`);
+}
+
+export async function listarConfiguracoes() {
+  const salvos = new Map((await q('SELECT c.chave, c.atualizado_em, u.usuario FROM configuracoes c LEFT JOIN usuarios u ON u.id=c.atualizado_por').catch(() => []))
+    .map((r) => [r.chave, r]));
+  return DEFS.map((d) => ({
+    grupo: d.grupo, chave: d.chave, tipo: d.tipo, nome: d.nome, desc: d.desc || null, min: d.min ?? null, max: d.max ?? null, unidade: d.unidade || null,
+    depende: d.depende || null, valor: ler(d), padrao: d.semPadrao ? null : padraoEnv[d.chave],
+    alterado: salvos.has(d.chave) ? { por: salvos.get(d.chave).usuario, em: salvos.get(d.chave).atualizado_em } : null,
+  }));
+}
+
+export async function alterarConfiguracao(chave, valor, user) {
+  const d = def(chave);
+  if (!d) throw Object.assign(new Error('Configuração desconhecida.'), { status: 404 });
+  const v = validar(d, valor);
+  const antes = ler(d);
+  await gravar(d, v);
+  if (!d.semPadrao && v === padraoEnv[chave]) await q('DELETE FROM configuracoes WHERE chave=?', [chave]); // igual ao .env: não precisa guardar
+  else if (!d.semPadrao) {
+    await q(`INSERT INTO configuracoes (chave, valor, atualizado_por) VALUES (?,?,?)
+             ON DUPLICATE KEY UPDATE valor=VALUES(valor), atualizado_por=VALUES(atualizado_por), atualizado_em=NOW()`, [chave, JSON.stringify(v), user?.id ?? null]);
+  }
+  if (d.aplicar) await d.aplicar();
+  console.warn(`[configurações] ${user?.usuario || '?'}: ${d.nome} ${fmt(antes)} → ${fmt(v)}`);
+  return v;
+}
+
+/** Volta ao valor do .env. */
+export async function restaurarConfiguracao(chave, user) {
+  const d = def(chave);
+  if (!d || d.semPadrao) throw Object.assign(new Error('Esta configuração não tem padrão do .env.'), { status: 400 });
+  await q('DELETE FROM configuracoes WHERE chave=?', [chave]);
+  await gravar(d, padraoEnv[chave]);
+  if (d.aplicar) await d.aplicar();
+  console.warn(`[configurações] ${user?.usuario || '?'}: ${d.nome} voltou ao padrão (${fmt(padraoEnv[chave])})`);
+}
+
+const fmt = (v) => (v === true ? 'ligado' : v === false ? 'desligado' : String(v));

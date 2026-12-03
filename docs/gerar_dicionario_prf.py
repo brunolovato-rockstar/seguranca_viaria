@@ -1,4 +1,4 @@
-# Gera o PDF do dicionário de dados da API da PRF (v1.1).
+# Gera o PDF do dicionário de dados da API da PRF (v1.2).
 # Uso: python3 docs/gerar_dicionario_prf.py [saida.pdf]   (precisa de: pip install reportlab; fontes DejaVu)
 import json, os, sys
 from reportlab.lib.pagesizes import A4
@@ -12,9 +12,9 @@ from reportlab.pdfbase.pdfmetrics import registerFontFamily
 from reportlab.lib.utils import ImageReader
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(AQUI, 'Dicionario_Integracao_PRF_v1.1.pdf')
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(AQUI, 'Dicionario_Integracao_PRF_v1.2.pdf')
 LOGO = os.path.join(AQUI, '..', 'web', 'src', 'assets', 'logo_allwhite.png')
-VERSAO, DATA = '1.1', '02/12/2026'
+VERSAO, DATA = '1.2', '02/12/2026'
 
 F = '/usr/share/fonts/truetype/dejavu/'
 pdfmetrics.registerFont(TTFont('Sans', F + 'DejaVuSans.ttf'))
@@ -117,7 +117,9 @@ EXEMPLO = {
             "imagens": [
                 "https://servidor/api/prf/v1/registros/1941/imagens/1.jpg",
                 "https://servidor/api/prf/v1/registros/1941/imagens/2.jpg"
-            ]
+            ],
+            "video": "https://servidor/api/prf/v1/registros/1941/video.mp4",
+            "video_infracao_s": 5.4
         }
     ]
 }
@@ -159,6 +161,7 @@ s.append(tabela([['Rota', 'Retorna'],
                  ['GET /api/prf/v1/registros', 'Lote de infrações validadas (parâmetros abaixo)'],
                  ['GET /api/prf/v1/registros/{id}', 'Um registro, no mesmo formato do lote'],
                  ['GET /api/prf/v1/registros/{id}/imagens/{n}.jpg', 'Foto n (1, 2, …) do registro, em JPEG'],
+                 ['GET /api/prf/v1/registros/{id}/video.mp4', 'Clipe de vídeo da infração (MP4, ~10 s), quando houver. Aceita Range'],
                  ['GET /api/prf/v1/analiticos', 'Tabela de códigos de infração: ' + M('{ analiticos: [ { codigo, nome } ] }')]],
                 [74 * mm, 106 * mm]))
 s.append(Spacer(1, 6))
@@ -200,6 +203,8 @@ campos = [
     ('liberado_em', 'data-hora', 'Quando ficou disponível para a PRF (validação ou correção posterior)'),
     ('reenvio', 'booleano', 'true = já entregue antes e alterado pelo agente; substitua o anterior'),
     ('imagens', 'lista de URLs', 'Fotos JPEG: primeiro as cenas, por último o recorte da placa. Em velocidade média: entrada e saída do trecho.'),
+    ('video', 'URL | null', 'Clipe de vídeo da infração (MP4, cerca de 5 s antes a 5 s depois); null = câmera sem vídeo'),
+    ('video_infracao_s', 'decimal | null', 'Segundo do clipe em que a infração acontece'),
 ]
 s.append(Paragraph('Dicionário de campos (cada registro)', H2))
 s.append(tabela([['Campo', 'Tipo', 'Descrição']] + [list(c) for c in campos], [38 * mm, 26 * mm, 116 * mm]))
@@ -245,7 +250,8 @@ s.append(KeepTogether([Paragraph('Histórico de versões', H2), tabela([
     ['1.0', '24/11/2026', 'Proposta inicial: consulta por GET das infrações validadas'],
     ['1.1', '02/12/2026', 'API implementada. Token próprio por sistema, gerado e revogado pelo administrador. Cursor por liberado_em, com ha_mais e reenvio '
                           'após correção de placa. Novos campos: veiculo_marca, veiculo_modelo, limite_kmh, sentido, velocidade_media, liberado_em. '
-                          'Endpoints status, analiticos e registro por id. Tabela de códigos completa (18).']],
+                          'Endpoints status, analiticos e registro por id. Tabela de códigos completa (18).'],
+    ['1.2', '02/12/2026', 'Clipe de vídeo automático da infração: campos video e video_infracao_s e rota /registros/{id}/video.mp4.']],
     [16 * mm, 22 * mm, 142 * mm], mono0=False)]))
 
 doc.build(s, onFirstPage=page, onLaterPages=page)

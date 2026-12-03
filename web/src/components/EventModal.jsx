@@ -1,9 +1,9 @@
 // Pop-up do registro: analítico em destaque, validação com assinatura, correção de placa,
 // histórico e navegação ← → entre os registros da lista de onde foi aberto.
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, media } from '../api.js';
-import { useApp } from '../App.jsx';
+import { bus, useApp } from '../App.jsx';
 import ImageZoom, { ZoomBox } from './ImageZoom.jsx';
 import { AN_ICON, Icon, Plate, PrfBadge, fmtD, fmtDT, fmtT, groupOf } from '../ui.jsx';
 
@@ -23,9 +23,16 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
   const [showLog, setShowLog] = useState(false);
   const [edit, setEdit] = useState(null); // { placa, motivo, erro }
   const [zoom, setZoom] = useState(null); // índice da foto aberta no visualizador
+  const [verVideo, setVerVideo] = useState(false);
 
   const load = useCallback(() => api(`/eventos/${cur}`).then(setEv).catch((e) => toast(e.message, 'bad')), [cur, toast]);
   useEffect(() => { setEv(null); setEdit(null); setZoom(null); load(); }, [load]);
+  // o clipe fica pronto alguns segundos depois da infração: atualiza quando chegar
+  useEffect(() => {
+    const on = (e) => { if (e.detail?.evento_id === cur) load(); };
+    bus.addEventListener('clipe', on);
+    return () => bus.removeEventListener('clipe', on);
+  }, [cur, load]);
 
   const pos = ids.indexOf(cur);
   const prev = pos > 0 ? ids[pos - 1] : null;
@@ -124,7 +131,13 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
                 <div className="vm-prova"><Icon n="avgspeed" /><span>Esta passagem foi usada como prova da infração de <b>velocidade média #{provaDe}</b>.</span>
                   <button className="btn sm" onClick={() => setCur(provaDe)}>Abrir infração<Icon n="chevR" /></button></div>
               )}
-              {vm ? (
+              {ev.clipe_url && (
+                <div className="dt-midia">
+                  <button className={!verVideo ? 'on' : ''} onClick={() => setVerVideo(false)}><Icon n="records" />Fotos</button>
+                  <button className={verVideo ? 'on' : ''} onClick={() => setVerVideo(true)}><Icon n="film" />Vídeo da infração</button>
+                </div>
+              )}
+              {verVideo && ev.clipe_url ? <ClipeInfracao ev={ev} /> : vm ? (
                 <>
                   <div className="vm-res">
                     <div className="vm-res-v"><small>Velocidade média</small><b>{fmtVel(vm.velocidade)}<i>km/h</i></b><span>limite {vm.limite_kmh} km/h · <em>+{fmtVel(vm.excesso_pct)}%</em></span></div>
@@ -203,6 +216,34 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
         </div>
       </div>
       {zoom != null && fotos.length > 0 && <ImageZoom imagens={fotos} start={Math.min(zoom, fotos.length - 1)} onClose={() => setZoom(null)} />}
+    </div>
+  );
+}
+
+/** Clipe de vídeo gerado automaticamente em volta do momento da infração. */
+function ClipeInfracao({ ev }) {
+  const v = useRef(null);
+  const [t, setT] = useState(0);
+  const [dur, setDur] = useState(0);
+  const off = Number(ev.clipe_offset_s || 0);
+  const perto = t >= off - 0.5 && t <= off + 2.5;
+  const irMomento = () => { if (v.current) { v.current.currentTime = Math.max(0, off - 2); v.current.play().catch(() => {}); } };
+  return (
+    <div className="dt-clipe">
+      <div className="dt-clipe-v">
+        <video ref={v} src={media(ev.clipe_url)} controls autoPlay muted playsInline
+          onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
+          onLoadedMetadata={(e) => setDur(e.currentTarget.duration || 0)} />
+        {perto && <span className="dt-clipe-chip">Momento da infração</span>}
+      </div>
+      <div className="dt-clipe-b">
+        <div className="dt-clipe-tl" title="Clique para ir ao momento da infração" onClick={irMomento}>
+          {dur > 0 && <i className="pos" style={{ left: `${Math.min(100, (t / dur) * 100)}%` }} />}
+          {dur > 0 && <i className="mk" style={{ left: `${Math.min(100, (off / dur) * 100)}%` }} />}
+        </div>
+        <button className="btn sm" onClick={irMomento}><Icon n="live" />Ir à infração ({String(off.toFixed(1)).replace('.', ',')} s)</button>
+        <a className="btn sm" href={media(ev.clipe_url)} download={`infracao_${ev.id}.mp4`}><Icon n="download" />Baixar</a>
+      </div>
     </div>
   );
 }

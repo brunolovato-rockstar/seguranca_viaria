@@ -156,3 +156,17 @@ já recebe da câmera (não abre outra conexão com ela e não depende do navega
 - Espaço: o stream principal ocupa cerca de 1 a 4 GB por hora. Confira com `df -h /opt/seguranca-viaria`.
 - Se o servidor reiniciar no meio, a gravação é fechada com o que já tinha sido gravado.
 
+
+## 8. Clipe de vídeo automático em cada infração
+
+Liga sozinho quando o servidor tem **ffmpeg** e **go2rtc** (seção 6) e a câmera tem **URL RTSP** cadastrada.
+
+- O servidor guarda os últimos 3 minutos de vídeo de cada câmera em `storage/tmp/ring` (pedaços de ~2 s, apagados sozinhos).
+- Em cada infração, ~10 s depois ele junta de 5 s antes a 5 s depois num MP4 em `storage/clipes/AAAA-MM/DD/`.
+- O clipe aparece no registro (aba **Vídeo da infração**), na lista de Registros (ícone roxo) e na API da PRF (`video`).
+- Não abre conexão nova com a câmera (usa o vídeo que o go2rtc já recebe) e não reencoda (CPU baixa).
+- Espaço: com o stream principal, ~3–4 MB por clipe. Clipes de infrações **não validadas** saem depois de
+  `CLIPES_RETENCAO_DIAS` (15); os **validados ficam**. O bloco Armazenamento mostra quanto ocupam.
+
+Conferir no log: `journalctl -u seguranca-viaria -f | grep -i clipe` deve mostrar
+`[CAM-01] buffer de clipes ligado`. Para desligar: `CLIPES=0` no `server/.env` e reiniciar.
