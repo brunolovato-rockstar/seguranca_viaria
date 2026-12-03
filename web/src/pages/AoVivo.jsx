@@ -126,8 +126,9 @@ export default function AoVivo() {
   const [cams, setCams] = useState([]);
   const [status, setStatus] = useState({});
   const [sel, setSel] = useState(() => Number(localStorage.getItem('sv_cam')) || null);
-  const [modo, setModo] = useState(() => localStorage.getItem('sv_modo') || 'snapshot');
-  useEffect(() => { localStorage.setItem('sv_modo', modo); }, [modo]);
+  // padrão: vídeo (RTSP). Chave nova para que todos comecem no vídeo; depois vale a última escolha do usuário
+  const [modo, setModo] = useState(() => localStorage.getItem('sv_modo_v2') || 'video');
+  useEffect(() => { localStorage.setItem('sv_modo_v2', modo); }, [modo]);
   const [fps, setFps] = useState(2);
   const [feed, setFeed] = useState([]);
   const [newIds, setNewIds] = useState(new Set());
@@ -227,6 +228,8 @@ export default function AoVivo() {
   const st = cam ? status[cam.id] : null;
   const thumbOf = (e) => e.imagens?.[0]?.url;
   const gAtiva = cam ? grav[cam.id] : null;
+  const temVideo = !!cam?.rtsp_url;
+  const modoEf = modo === 'video' && !temVideo ? 'snapshot' : modo; // câmera sem RTSP cai no snapshot, sem mudar a preferência
   const gTempo = gAtiva ? fmtDur(Math.max(0, Math.round((now - new Date(gAtiva.inicio)) / 1000))) : '';
 
   return (
@@ -238,11 +241,12 @@ export default function AoVivo() {
         </span>
         <span style={{ width: 8 }} />
         <div className="segtabs">
-          <button className={modo === 'snapshot' ? 'on' : ''} onClick={() => setModo('snapshot')}>Snapshot</button>
-          <button className={modo === 'mjpeg' ? 'on' : ''} onClick={() => setModo('mjpeg')}>MJPEG</button>
-          <button className={modo === 'video' ? 'on' : ''} onClick={() => setModo('video')} title="RTSP via go2rtc">Vídeo</button>
+          <button className={modoEf === 'snapshot' ? 'on' : ''} onClick={() => setModo('snapshot')}>Snapshot</button>
+          <button className={modoEf === 'mjpeg' ? 'on' : ''} onClick={() => setModo('mjpeg')}>MJPEG</button>
+          <button className={modoEf === 'video' ? 'on' : ''} onClick={() => setModo('video')} disabled={!temVideo}
+            title={temVideo ? 'Vídeo RTSP' : 'Esta câmera não tem URL RTSP cadastrada (Câmeras → editar)'}>Vídeo</button>
         </div>
-        {modo === 'snapshot' && (
+        {modoEf === 'snapshot' && (
           <select className="btn" value={fps} onChange={(e) => setFps(Number(e.target.value))} title="Quadros por segundo">
             {[1, 2, 4, 8].map((f) => <option key={f} value={f}>{f} fps</option>)}
           </select>
@@ -255,7 +259,7 @@ export default function AoVivo() {
         <div className="live-grid">
           <div className="viewer">
             <div className="video">
-              {modo === 'video' ? <LiveVideo cam={cam} /> : <LiveImage cam={cam} modo={modo} fps={fps} />}
+              {modoEf === 'video' ? <LiveVideo cam={cam} /> : <LiveImage cam={cam} modo={modoEf} fps={fps} />}
               <div className="ov tl"><span className={`live-dot ${st?.estado === 'online' ? '' : 'off'}`}><i />AO VIVO</span><span className="chip">{cam?.codigo} · {cam?.nome}</span>{cam && <span className={`chip tp tp-${tipoCam(cam).k}`}>{tipoCam(cam).n}</span>}{gAtiva && <span className="chip rec-chip"><i />REC {gTempo}</span>}</div>
               <div className="ov tr"><span className="chip mono">{now.toLocaleString('pt-BR').replace(',', '')}</span></div>
               <div className="ov br"><span className="chip">Eventos: {st?.estado || '—'}{st?.erro ? ` · ${st.erro}` : ''}</span></div>

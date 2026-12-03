@@ -213,11 +213,13 @@ function Contador({ a, n }) {
 /** Janela de vídeo que o usuário arrasta e redimensiona sobre o mapa. */
 function VideoFlutuante({ cam, cams, setCamId, area, onClose }) {
   const [pos, setPos] = useState(() => lerLS('sv_map_vid', { x: 16, y: null, w: 360, h: 230 }));
-  const [modo, setModo] = useState(() => lerLS('sv_map_vid_modo', 'snapshot'));
+  const [modo, setModo] = useState(() => lerLS('sv_map_vid_modo2', 'video'));
   const box = useRef(null);
   const drag = useRef(null);
   useEffect(() => { localStorage.setItem('sv_map_vid', JSON.stringify(pos)); }, [pos]);
-  useEffect(() => { localStorage.setItem('sv_map_vid_modo', JSON.stringify(modo)); }, [modo]);
+  useEffect(() => { localStorage.setItem('sv_map_vid_modo2', JSON.stringify(modo)); }, [modo]);
+  const temVideo = !!cam?.tem_video;
+  const modoEf = modo === 'video' && !temVideo ? 'snapshot' : modo;
   // guarda o tamanho quando o usuário redimensiona pelo canto
   useEffect(() => {
     if (!box.current) return undefined;
@@ -254,12 +256,12 @@ function VideoFlutuante({ cam, cams, setCamId, area, onClose }) {
         <select value={cam?.id || ''} onChange={(e) => setCamId(Number(e.target.value))}>
           {cams.map((c) => <option key={c.id} value={c.id}>{c.codigo}</option>)}
         </select>
-        <button className={modo === 'snapshot' ? 'on' : ''} onClick={() => setModo('snapshot')}>Snapshot</button>
-        <button className={modo === 'mjpeg' ? 'on' : ''} onClick={() => setModo('mjpeg')}>MJPEG</button>
-        <button className={modo === 'video' ? 'on' : ''} onClick={() => setModo('video')} title="Vídeo RTSP pelo go2rtc">Vídeo</button>
+        <button className={modoEf === 'snapshot' ? 'on' : ''} onClick={() => setModo('snapshot')}>Snapshot</button>
+        <button className={modoEf === 'mjpeg' ? 'on' : ''} onClick={() => setModo('mjpeg')}>MJPEG</button>
+        <button className={modoEf === 'video' ? 'on' : ''} onClick={() => setModo('video')} disabled={!temVideo} title={temVideo ? 'Vídeo RTSP' : 'Câmera sem URL RTSP cadastrada'}>Vídeo</button>
         <button className="mv-x" onClick={onClose} title="Fechar vídeo" aria-label="Fechar vídeo">✕</button>
       </div>
-      <div className="video mv-v">{!cam ? <div className="msg">Nenhuma câmera.</div> : modo === 'video' ? <LiveVideo cam={cam} /> : <LiveImage cam={cam} modo={modo} fps={2} />}</div>
+      <div className="video mv-v">{!cam ? <div className="msg">Nenhuma câmera.</div> : modoEf === 'video' ? <LiveVideo cam={cam} /> : <LiveImage cam={cam} modo={modoEf} fps={2} />}</div>
     </div>
   );
 }

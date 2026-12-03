@@ -1046,3 +1046,4 @@ a.btn { text-decoration: none; color: inherit; }
 .sat-fv-leitura p.ok { background: var(--ok-bg); color: var(--ok); }
 .sat-fv-leitura p.warn { background: var(--warn-bg); color: var(--warn); }
 .sat-fv-leitura p.bad { background: var(--bad-bg); color: var(--bad); }
+.segtabs button:disabled, .mv-h button:disabled { opacity: .45; cursor: not-allowed; }

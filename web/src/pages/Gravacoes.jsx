@@ -96,7 +96,7 @@ export default function Gravacoes() {
 function PlayerGravacao({ g, onClose, nomeArquivo }) {
   const vid = useRef(null);
   const lista = useRef(null);
-  const [evs, setEvs] = useState(null);
+  const [evsRaw, setEvs] = useState(null);
   const [t, setT] = useState(0);
   const [dur, setDur] = useState(g.duracao_s || 0);
   const [todos, setTodos] = useState(false);
@@ -107,6 +107,18 @@ function PlayerGravacao({ g, onClose, nomeArquivo }) {
     setEvs(null);
     api(`/gravacoes/${g.id}/eventos${todos ? '?todos=1' : ''}`).then((r) => setEvs(r.items)).catch(() => setEvs([]));
   }, [g.id, todos]);
+
+  // o MP4 só começa quando chega o primeiro quadro-chave do stream: se o vídeo ficou mais curto que a gravação,
+  // a diferença é o atraso do início e as infrações são puxadas para trás na mesma medida
+  const atraso = dur && g.duracao_s && g.duracao_s - dur > 0.5 ? g.duracao_s - dur : 0;
+  const evs = useMemo(() => evsRaw && evsRaw.map((e) => ({ ...e, offset_s: Math.max(0, e.offset_s - atraso) })), [evsRaw, atraso]);
+
+  // ESC fecha o player (se o registro estiver aberto por cima, o ESC fecha só ele)
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape' && !abrir) onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [abrir, onClose]);
 
   const agora = useMemo(() => (evs || []).filter((e) => t >= e.offset_s - 0.3 && t < e.offset_s + JANELA), [evs, t]);
   const ultimo = agora[agora.length - 1];
@@ -179,7 +191,7 @@ function PlayerGravacao({ g, onClose, nomeArquivo }) {
           <div className="mf">
             <span className="sp">{g.camera_codigo} · {fmtDT(g.inicio)} · {fmtDur(g.duracao_s)} · gravado por {g.usuario_txt || '—'}{g.descricao ? ` · ${g.descricao}` : ''}</span>
             <a className="btn" href={media(g.url)} download={nomeArquivo}><Icon n="download" />Baixar MP4</a>
-            <button className="btn" onClick={onClose}>Fechar</button>
+            <button className="btn" onClick={onClose} title="Fechar (Esc)">Fechar</button>
           </div>
         </div>
       </div>
