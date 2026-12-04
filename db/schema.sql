@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS cameras (
   chave_envio  VARCHAR(40)  NULL UNIQUE,         -- itscam_*: vai no caminho da URL configurada na câmera
   limite_kmh   INT UNSIGNED NULL,                -- SAT: limite da via no ponto
   zona_m       DECIMAL(4,1) NULL,                -- SAT: comprimento da zona de detecção (para a ocupação)
+  clipe_ajuste_s DECIMAL(4,1) NOT NULL DEFAULT 0, -- clipes: correção da marca da infração (s), aprendida nas correções feitas no pop-up
   modo_eventos ENUM('attachFileProc','eventManager','desligado') NOT NULL DEFAULT 'attachFileProc',
   canal        INT          NOT NULL DEFAULT 1,
   faixas       INT          NOT NULL DEFAULT 2,

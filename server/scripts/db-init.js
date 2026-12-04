@@ -54,6 +54,7 @@ await addCol('analiticos', 'gatilho', 'VARCHAR(300) NULL');
 // Clipe de vídeo automático da infração
 await addCol('eventos', 'clipe', 'VARCHAR(200) NULL');
 await addCol('eventos', 'clipe_offset_s', 'DECIMAL(5,1) NULL');
+await addCol('cameras', 'clipe_ajuste_s', 'DECIMAL(4,1) NOT NULL DEFAULT 0'); // correção da marca da infração no clipe (aprendida)
 await addCol('eventos', 'clipe_bytes', 'INT UNSIGNED NULL');
 // Integração PRF: momento em que o registro ficou disponível para a API (validação ou reenvio após correção)
 await addCol('eventos', 'prf_fila_em', 'DATETIME(3) NULL');

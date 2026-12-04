@@ -73,6 +73,32 @@ eventosRouter.get('/:id', async (req, res) => {
   res.json(e);
 });
 
+// Corrige a marca da infração no clipe de vídeo. A diferença também ajusta a câmera,
+// para os próximos clipes já saírem no ponto certo (atraso do vídeo, relógio da câmera).
+eventosRouter.post('/:id/clipe-marca', async (req, res) => {
+  const novo = Math.round(Number(req.body?.offset_s) * 10) / 10;
+  if (!Number.isFinite(novo) || novo < 0 || novo > 600) return res.status(400).json({ erro: 'Posição inválida.' });
+  const e = await one(`SELECT e.id, e.clipe, e.clipe_offset_s, e.camera_id, c.codigo, c.clipe_ajuste_s
+                         FROM eventos e LEFT JOIN cameras c ON c.id = e.camera_id WHERE e.id=?`, [req.params.id]);
+  if (!e) return res.status(404).json({ erro: 'Registro não encontrado' });
+  if (!e.clipe) return res.status(409).json({ erro: 'Este registro não tem vídeo.' });
+  const antes = Number(e.clipe_offset_s || 0);
+  const delta = Math.round((novo - antes) * 10) / 10;
+  await q('UPDATE eventos SET clipe_offset_s=? WHERE id=?', [novo, e.id]);
+  let ajuste = Number(e.clipe_ajuste_s || 0);
+  if (e.camera_id && delta && req.body?.aplicar_camera !== false) {
+    ajuste = Math.max(-20, Math.min(20, Math.round((ajuste + delta) * 10) / 10));
+    await q('UPDATE cameras SET clipe_ajuste_s=? WHERE id=?', [ajuste, e.camera_id]);
+  }
+  const fmt = (n) => n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  await q('INSERT INTO evento_log (evento_id, usuario_id, usuario_txt, acao, detalhe) VALUES (?,?,?,?,?)',
+    [e.id, req.user.id, req.user.usuario, 'Marca do vídeo ajustada',
+      `infração aos ${fmt(antes)} s → ${fmt(novo)} s${e.codigo ? ` · próximos clipes da ${e.codigo}: ajuste ${ajuste > 0 ? '+' : ''}${fmt(ajuste)} s` : ''}`]);
+  const full = await getEvento(e.id, { withLog: true });
+  broadcast('evento_atualizado', { evento: full });
+  res.json({ ...full, clipe_ajuste_camera_s: ajuste, codigo_camera: e.codigo });
+});
+
 eventosRouter.post('/:id/validar', async (req, res) => {
   const e = await one('SELECT id, status_validacao, status_prf FROM eventos WHERE id=?', [req.params.id]);
   if (!e) return res.status(404).json({ erro: 'Registro não encontrado' });

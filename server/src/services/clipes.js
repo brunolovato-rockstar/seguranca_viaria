@@ -32,11 +32,17 @@ function ffmpegOk() {
 
 const dirAnel = (cam) => path.join(config.storageDir, 'tmp', 'ring', cam.codigo.replace(/[^\w-]/g, '_'));
 
-/** Pedaços do buffer, em ordem, com início (epoch s, do nome do arquivo) e fim (início do seguinte). */
-function pedacos(dir) {
+/** Pedaços do buffer, em ordem, com início (epoch s) e fim (início do seguinte).
+ *  O nome do arquivo só tem o segundo; quando o servidor viu o arquivo nascer, usa o instante com milissegundos
+ *  (sem isso a marca da infração no clipe pode errar em até 1 s). */
+function pedacos(dir, ms) {
   let nomes = [];
   try { nomes = fs.readdirSync(dir).filter((n) => /^\d{10}\.ts$/.test(n)); } catch { return []; }
-  const lista = nomes.map((n) => ({ arq: path.join(dir, n), ini: Number(n.slice(0, 10)) })).sort((a, b) => a.ini - b.ini);
+  const lista = nomes.map((n) => {
+    const seg = Number(n.slice(0, 10));
+    const exato = ms?.get(n);
+    return { arq: path.join(dir, n), ini: exato != null && Math.abs(exato - seg) < 2 ? exato : seg };
+  }).sort((a, b) => a.ini - b.ini);
   for (let i = 0; i < lista.length; i++) lista[i].fim = i + 1 < lista.length ? lista[i + 1].ini : null; // o último ainda está sendo gravado
   return lista;
 }
@@ -47,6 +53,15 @@ function iniciarAnel(cam) {
   a.dir = dirAnel(cam);
   a.parar = false;
   fs.mkdirSync(a.dir, { recursive: true });
+  // anota o instante exato (ms) em que cada pedaço começa a ser gravado
+  a.ms = a.ms || new Map();
+  try { a.watch?.close(); } catch { /* já fechado */ }
+  try {
+    a.watch = fs.watch(a.dir, (tipo, nome) => {
+      if (nome && /^\d{10}\.ts$/.test(nome) && !a.ms.has(nome)) a.ms.set(nome, Date.now() / 1000);
+    });
+    a.watch.on('error', () => {});
+  } catch { a.watch = null; }
   const src = `${config.go2rtcRtsp.replace(/\/+$/, '')}/${encodeURIComponent(cam.codigo)}`;
   const args = ['-v', 'error', '-nostdin', '-rtsp_transport', 'tcp', '-i', src, '-map', '0:v:0', '-c', 'copy',
     '-f', 'segment', '-segment_time', String(SEG), '-reset_timestamps', '1', '-strftime', '1', path.join(a.dir, '%s.ts')];
@@ -78,6 +93,7 @@ function pararAnel(id) {
   a.parar = true;
   clearTimeout(a.timer);
   a.proc?.kill('SIGTERM');
+  try { a.watch?.close(); } catch { /* já fechado */ }
   aneis.delete(id);
   fs.rmSync(a.dir, { recursive: true, force: true });
   console.log(`[${a.cam.codigo}] buffer de clipes desligado`);
@@ -109,8 +125,10 @@ const safe = (fn) => { try { return fn(); } catch { return ''; } };
 function podar() {
   const limite = Date.now() / 1000 - BUFFER();
   for (const a of aneis.values()) {
-    const lista = pedacos(a.dir);
-    for (const s of lista) if (s.fim != null && s.fim < limite) fs.rmSync(s.arq, { force: true });
+    const lista = pedacos(a.dir, a.ms);
+    for (const s of lista) {
+      if (s.fim != null && s.fim < limite) { fs.rmSync(s.arq, { force: true }); a.ms?.delete(path.basename(s.arq)); }
+    }
   }
 }
 
@@ -140,15 +158,22 @@ export function agendarClipe(ev) {
   const a = aneis.get(ev.camera_id);
   if (!a) return;
   const agora = Date.now();
+  const pre = PRE(), pos = POS();
   let t = new Date(ev.ocorrido_em).getTime();
   let ref = 'câmera';
-  if (!Number.isFinite(t) || t > agora + 5000 || agora - t > 30000) { t = agora - 1500; ref = 'servidor'; } // relógio da câmera fora: usa a chegada
+  // O evento pode chegar bem depois da infração (fila/reenvio da câmera, túnel): enquanto o buffer ainda tiver
+  // o vídeo daquele momento, vale o horário da câmera. Só usa a chegada se o horário for impossível
+  // (no futuro) ou mais antigo que o buffer (relógio da câmera errado ou evento muito atrasado).
+  const janela = (BUFFER() - pos - SEG * 2) * 1000;
+  if (!Number.isFinite(t) || t > agora + 5000 || agora - t > janela) {
+    ref = Number.isFinite(t) && t <= agora + 5000 ? `servidor (o evento chegou ${Math.round((agora - t) / 1000)} s depois: fora do buffer)` : 'servidor (horário da câmera no futuro)';
+    t = agora - 1500;
+  } else if (agora - t > 10000) ref = `câmera (o evento chegou ${Math.round((agora - t) / 1000)} s depois)`;
   const tS = t / 1000;
-  const pre = PRE(), pos = POS();
   let tentativas = 0;
   const fazer = async () => {
     tentativas += 1;
-    const lista = pedacos(a.dir);
+    const lista = pedacos(a.dir, a.ms);
     const usar = lista.filter((s) => s.ini < tS + pos && (s.fim ?? Infinity) > tS - pre);
     const ultimo = usar[usar.length - 1];
     if (!usar.length || ultimo.fim == null || ultimo.fim < tS + pos) { // o pedaço do fim ainda está sendo gravado
@@ -164,10 +189,12 @@ export function agendarClipe(ev) {
       await juntar(usar, abs);
       const bytes = fs.statSync(abs).size;
       const dur = (usar[usar.length - 1].fim ?? tS + pos) - usar[0].ini;
-      const off = Math.max(0, Math.round((tS - usar[0].ini) * 10) / 10);
+      // ajuste da câmera: aprendido quando alguém corrige a marca de um clipe (atraso do vídeo, relógio da câmera)
+      const aj = Number((await one('SELECT clipe_ajuste_s FROM cameras WHERE id=?', [ev.camera_id]).catch(() => null))?.clipe_ajuste_s || 0);
+      const off = Math.min(Math.max(0, dur - 0.1), Math.max(0, Math.round((tS - usar[0].ini + aj) * 10) / 10));
       await q('UPDATE eventos SET clipe=?, clipe_offset_s=?, clipe_bytes=? WHERE id=?', [rel, off, bytes, ev.id]);
       await q("INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?, 'sistema', 'Clipe de vídeo gravado', ?)",
-        [ev.id, `${Math.round(dur)} s · infração aos ${off.toLocaleString('pt-BR')} s do clipe · horário de referência: ${ref}`]);
+        [ev.id, `${Math.round(dur)} s · infração aos ${off.toLocaleString('pt-BR')} s do clipe · horário de referência: ${ref}${aj ? ` · ajuste da câmera ${aj > 0 ? '+' : ''}${aj.toLocaleString('pt-BR')} s` : ''}`]);
       const { broadcast } = await import('../ws.js');
       broadcast('clipe', { evento_id: ev.id, clipe_url: `/media/${rel}`, clipe_offset_s: off });
     } catch (e) {
@@ -191,7 +218,7 @@ async function limparClipes() {
 
 export function estadoClipes() {
   return [...aneis.values()].map((a) => {
-    const lista = pedacos(a.dir);
+    const lista = pedacos(a.dir, a.ms);
     return { camera_id: a.cam.id, codigo: a.cam.codigo, rodando: !!a.proc, erro: a.erro || null, buffer_s: lista.length ? Math.round(Date.now() / 1000 - lista[0].ini) : 0 };
   });
 }

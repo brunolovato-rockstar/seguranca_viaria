@@ -52,6 +52,18 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
     } catch (e) { toast(e.message, 'bad'); }
   }, [ev, toast, user, onChange]);
 
+  // corrige a marca da infração no vídeo; a câmera aprende o ajuste para os próximos clipes
+  const marcarClipe = useCallback(async (s) => {
+    try {
+      const r = await api(`/eventos/${ev.id}/clipe-marca`, { method: 'POST', body: { offset_s: s } });
+      const { clipe_ajuste_camera_s: aj, codigo_camera: cod, ...novo } = r;
+      setEv(novo);
+      const f = (n) => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      toast(`Marca da infração em ${f(s)} s.${cod ? ` Próximos clipes da ${cod} com ajuste de ${aj > 0 ? '+' : ''}${f(aj)} s.` : ''}`);
+      onChange?.(novo);
+    } catch (e) { toast(e.message, 'bad'); }
+  }, [ev, toast, onChange]);
+
   const salvarPlaca = async () => {
     const placa = edit.placa.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!PLACA_RX.test(placa)) { setEdit({ ...edit, erro: 'Formato inválido. Use ABC1D23 ou ABC1234.' }); return; }
@@ -90,6 +102,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
         if (e.key === ',') { vid.passo(-1); return; }
         if (e.key === '.') { vid.passo(1); return; }
         if (e.key === 'z' || e.key === 'Z') { vid.capturar(); return; }
+        if (e.key === 'm' || e.key === 'M') { vid.marcar(); return; }
       }
       if (e.key === 'z' || e.key === 'Z') { if (imgEvento || imgOutra) setZoom(0); return; }
       if (e.key === 'Escape') onClose();
@@ -148,7 +161,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
               )}
               {ev.clipe_url && (
                 <div style={{ display: verVideo ? 'block' : 'none' }}>
-                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} />
+                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={marcarClipe} />
                 </div>
               )}
               {verVideo && ev.clipe_url ? null : vm ? (
@@ -226,7 +239,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
                 )}
               </div>
               <div className="mf"><span className="sp">{verVideo && ev.clipe_url
-                ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia o vídeo · Z abre o quadro em tela cheia'
+                ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia · Z quadro em tela cheia · M marca a infração aqui'
                 : 'Use ← → para navegar · roda do mouse amplia a foto · Z tela cheia'}{ev.status_validacao !== 'validado' && ' · V para validar'}</span><button className="btn" onClick={onClose}>Fechar</button></div>
             </>
           )}
@@ -244,7 +257,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
 const QUADRO_S = 1 / 30; // um quadro (os clipes são gravados a ~30 fps)
 const fmtSeg = (s) => { const m = Math.floor(s / 60); const r = s - m * 60; return `${m}:${r.toFixed(1).padStart(4, '0').replace('.', ',')}`; };
 
-function ClipeInfracao({ ev, ativo, ctl, onQuadro }) {
+function ClipeInfracao({ ev, ativo, ctl, onQuadro, onMarcar }) {
   const v = useRef(null);
   const z = useZoom();
   const [t, setT] = useState(0);
@@ -270,7 +283,8 @@ function ClipeInfracao({ ev, ativo, ctl, onQuadro }) {
     const label = `Quadro do vídeo da infração #${ev.id} · ${fmtSeg(el.currentTime)}`;
     c.toBlob((b) => { if (b) onQuadro({ src: URL.createObjectURL(b), label }); }, 'image/jpeg', 0.92);
   };
-  ctl.current = { alternar, passo, capturar };
+  const marcar = () => { const el = v.current; if (!el) return; el.pause(); onMarcar(Math.round(el.currentTime * 10) / 10); };
+  ctl.current = { alternar, passo, capturar, marcar };
 
   // trocar de aba não reinicia o vídeo: pausa ao sair e, ao voltar, retoma só se estava tocando
   useEffect(() => {
@@ -326,6 +340,8 @@ function ClipeInfracao({ ev, ativo, ctl, onQuadro }) {
           {[0.25, 0.5, 1].map((x) => <option key={x} value={x}>{String(x).replace('.', ',')}×</option>)}
         </select>
         <button className="btn sm" onClick={irMomento}><Icon n="live" />Ir à infração ({String(off.toFixed(1)).replace('.', ',')} s)</button>
+        <button className="btn sm" onClick={marcar} disabled={Math.abs(t - off) < 0.05}
+          title="A marca está fora do ponto? Pause no quadro da infração e clique (M). Os próximos clipes desta câmera já saem ajustados."><Icon n="edit" />Marcar aqui</button>
         <a className="btn sm" href={media(ev.clipe_url)} download={`infracao_${ev.id}.mp4`}><Icon n="download" />Baixar</a>
       </div>
     </div>
