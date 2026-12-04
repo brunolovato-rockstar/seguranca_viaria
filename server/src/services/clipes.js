@@ -149,36 +149,121 @@ function espacoOk() {
   try { const d = fs.statfsSync(config.storageDir); return (d.bavail * d.bsize) / 1073741824 >= config.gravacaoMinLivreGB; } catch { return true; }
 }
 
+const ffprobePath = () => config.ffmpegPath.replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
+
+/** Duração real (s) de um pedaço do buffer: o tempo de vídeo que ele tem de fato. */
+function duracao(arq) {
+  return new Promise((ok) => {
+    const p = spawn(ffprobePath(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', arq], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('error', () => ok(null));
+    p.on('exit', () => { const v = Number(out.trim()); ok(Number.isFinite(v) && v > 0 ? v : null); });
+  });
+}
+
+/** Decodifica para cinza em baixa resolução (W×H). Devolve um Buffer com os quadros em sequência. */
+const MW = 112, MH = 64, MFPS = 10;
+function cinza(args) {
+  return new Promise((ok, falha) => {
+    const p = spawn(config.ffmpegPath, ['-v', 'error', ...args, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const partes = [];
+    let err = '';
+    p.stdout.on('data', (d) => partes.push(d));
+    p.stderr.on('data', (d) => { err = (err + d).slice(-400); });
+    p.on('error', falha);
+    p.on('exit', (c) => (c === 0 ? ok(Buffer.concat(partes)) : falha(new Error(err.trim() || `ffmpeg ${c}`))));
+  });
+}
+
+/**
+ * Procura no vídeo o quadro igual à foto da infração (a mesma câmera grava as duas).
+ * Compara só o que muda na cena (os veículos): tira o fundo médio do vídeo das duas imagens.
+ * Devolve { t, nota } — t em segundos na linha do tempo dos pedaços juntados — ou null se não achar com segurança.
+ */
+export async function acharFoto(pedacosLista, imgAbs) {
+  const lista = `${imgAbs}.${process.pid}.${Date.now()}.txt`;
+  fs.writeFileSync(lista, pedacosLista.map((s) => `file '${s.arq.replace(/'/g, "'\\''")}'`).join('\n'));
+  let frames;
+  try {
+    frames = await cinza(['-threads', '2', '-f', 'concat', '-safe', '0', '-i', lista, '-an', '-vf', `fps=${MFPS},scale=${MW}:${MH}:flags=area`]);
+  } finally { fs.rmSync(lista, { force: true }); }
+  const N = MW * MH, n = Math.floor(frames.length / N);
+  if (n < 5) return null;
+  // a foto pode ser o quadro inteiro ou uma composição (zoom em cima, cena geral embaixo): testa as três
+  const variantes = [];
+  for (const crop of [null, 'crop=iw:ih/2:0:ih/2', 'crop=iw:ih/2:0:0']) {
+    try {
+      const vf = `${crop ? `${crop},` : ''}scale=${MW}:${MH}:flags=area`;
+      const b = await cinza(['-i', imgAbs, '-frames:v', '1', '-vf', vf]);
+      if (b.length >= N) variantes.push(b.subarray(0, N));
+    } catch { /* imagem que o ffmpeg não lê */ }
+  }
+  if (!variantes.length) return null;
+  // fundo = média dos quadros
+  const fundo = new Float32Array(N);
+  for (let f = 0; f < n; f++) for (let i = 0; i < N; i++) fundo[i] += frames[f * N + i];
+  for (let i = 0; i < N; i++) fundo[i] /= n;
+  const vetor = (get) => {
+    const v = new Float32Array(N); let m = 0;
+    for (let i = 0; i < N; i++) { v[i] = get(i) - fundo[i]; m += v[i]; }
+    m /= N; let q2 = 0;
+    for (let i = 0; i < N; i++) { v[i] -= m; q2 += v[i] * v[i]; }
+    const nrm = Math.sqrt(q2) || 1;
+    for (let i = 0; i < N; i++) v[i] /= nrm;
+    return v;
+  };
+  const qs = [];
+  for (let f = 0; f < n; f++) qs.push(vetor((i) => frames[f * N + i]));
+  let melhor = null;
+  for (const img of variantes) {
+    const ref = vetor((i) => img[i]);
+    const notas = qs.map((v) => { let s = 0; for (let i = 0; i < N; i++) s += v[i] * ref[i]; return s; });
+    let k = 0; for (let f = 1; f < n; f++) if (notas[f] > notas[k]) k = f;
+    // segundo melhor longe do pico (mais de 1 s): mede se o pico é único
+    let seg = -1; for (let f = 0; f < n; f++) if (Math.abs(f - k) > MFPS && notas[f] > seg) seg = notas[f];
+    const cand = { t: k / MFPS, nota: notas[k], margem: notas[k] - seg };
+    if (!melhor || cand.nota > melhor.nota) melhor = cand;
+  }
+  return melhor && melhor.nota >= 0.45 && melhor.margem >= 0.08 ? melhor : null;
+}
+
 /**
  * Agenda o clipe de uma infração. ev: { id, camera_id, ocorrido_em }.
- * O horário da câmera é usado se estiver coerente com o do servidor; senão, o momento em que o evento chegou.
+ * O vídeo chega ao servidor com atraso (câmera → túnel → go2rtc). O ponto exato é achado comparando a foto
+ * da infração com os quadros do vídeo; o atraso medido fica guardado na câmera (clipe_ajuste_s) e centra os próximos.
  */
-export function agendarClipe(ev) {
+const FOLGA = 10; // segundos a mais, de cada lado, para procurar a foto no vídeo
+export async function agendarClipe(ev) {
   if (!config.clipesAtivo || !ev?.id || !ev.camera_id) return;
   const a = aneis.get(ev.camera_id);
   if (!a) return;
   const agora = Date.now();
   const pre = PRE(), pos = POS();
+  const aj = Number((await one('SELECT clipe_ajuste_s FROM cameras WHERE id=?', [ev.camera_id]).catch(() => null))?.clipe_ajuste_s || 0);
   let t = new Date(ev.ocorrido_em).getTime();
   let ref = 'câmera';
   // O evento pode chegar bem depois da infração (fila/reenvio da câmera, túnel): enquanto o buffer ainda tiver
   // o vídeo daquele momento, vale o horário da câmera. Só usa a chegada se o horário for impossível
   // (no futuro) ou mais antigo que o buffer (relógio da câmera errado ou evento muito atrasado).
-  const janela = (BUFFER() - pos - SEG * 2) * 1000;
+  const janela = (BUFFER() - pos - FOLGA - SEG * 2) * 1000;
   if (!Number.isFinite(t) || t > agora + 5000 || agora - t > janela) {
     ref = Number.isFinite(t) && t <= agora + 5000 ? `servidor (o evento chegou ${Math.round((agora - t) / 1000)} s depois: fora do buffer)` : 'servidor (horário da câmera no futuro)';
-    t = agora - 1500;
+    t = agora - 1500 - aj * 1000;
   } else if (agora - t > 10000) ref = `câmera (o evento chegou ${Math.round((agora - t) / 1000)} s depois)`;
   const tS = t / 1000;
+  const centro = tS + aj;                // onde o vídeo daquele instante deve estar no buffer (horário do servidor)
+  const de = centro - pre - FOLGA, ate = centro + pos + FOLGA;
   let tentativas = 0;
   const fazer = async () => {
     tentativas += 1;
     const lista = pedacos(a.dir, a.ms);
-    const usar = lista.filter((s) => s.ini < tS + pos && (s.fim ?? Infinity) > tS - pre);
+    let usar = lista.filter((s) => s.ini < ate && (s.fim ?? Infinity) > de);
     const ultimo = usar[usar.length - 1];
-    if (!usar.length || ultimo.fim == null || ultimo.fim < tS + pos) { // o pedaço do fim ainda está sendo gravado
-      if (tentativas < 8) { setTimeout(fazer, 1500); return; }
-      if (!usar.length || ultimo.fim == null) { console.warn(`[clipe #${ev.id}] sem vídeo no buffer para ${new Date(t).toLocaleTimeString('pt-BR')}`); return; }
+    if (!usar.length || ultimo.fim == null || ultimo.fim < ate) { // o pedaço do fim ainda está sendo gravado
+      if (tentativas < 12) { setTimeout(fazer, 1500); return; }
+      if (ultimo?.fim == null) usar = usar.slice(0, -1);
+      if (!usar.length) { console.warn(`[clipe #${ev.id}] sem vídeo no buffer para ${new Date(t).toLocaleTimeString('pt-BR')}`); return; }
     }
     if (!espacoOk()) { console.warn(`[clipe #${ev.id}] pouco espaço em disco: clipe não gravado`); return; }
     const d = new Date(t);
@@ -186,15 +271,47 @@ export function agendarClipe(ev) {
     const abs = path.join(config.storageDir, rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     try {
-      await juntar(usar, abs);
+      // linha do tempo do vídeo de verdade: soma das durações (um buraco de rede não ocupa tempo no arquivo)
+      let c = 0;
+      for (const s of usar) {
+        s.dur = (await duracao(s.arq)) ?? Math.max(0.1, (s.fim ?? s.ini + SEG) - s.ini);
+        s.c = c; c += s.dur;
+        s.buraco = Math.max(0, ((s.fim ?? s.ini + s.dur) - s.ini) - s.dur); // tempo real que não chegou em vídeo
+      }
+      // 1) acha a foto no vídeo; 2) se não achar, usa o horário (com o atraso já aprendido)
+      let b = null, como = 'pelo horário';
+      const img = await one(`SELECT caminho FROM evento_imagens WHERE evento_id=?
+                               ORDER BY FIELD(tipo,'evento','composta') DESC, id LIMIT 1`, [ev.id]).catch(() => null);
+      let achou = null;
+      if (img) achou = await acharFoto(usar, path.join(config.storageDir, img.caminho)).catch((e) => { console.warn(`[clipe #${ev.id}] busca da foto: ${e.message}`); return null; });
+      if (achou) { b = achou.t; como = `pela foto (semelhança ${Math.round(achou.nota * 100)}%)`; }
+      else {
+        const k = usar.find((s) => centro >= s.ini && centro < s.ini + s.dur + s.buraco) || usar[Math.floor(usar.length / 2)];
+        b = k.c + Math.min(k.dur, Math.max(0, centro - k.ini));
+      }
+      const fin = usar.filter((s) => s.c < b + pos && s.c + s.dur > b - pre);
+      const off = Math.max(0, Math.round((b - fin[0].c) * 10) / 10);
+      const dur = fin.reduce((x, s) => x + s.dur, 0);
+      await juntar(fin, abs);
       const bytes = fs.statSync(abs).size;
-      const dur = (usar[usar.length - 1].fim ?? tS + pos) - usar[0].ini;
-      // ajuste da câmera: aprendido quando alguém corrige a marca de um clipe (atraso do vídeo, relógio da câmera)
-      const aj = Number((await one('SELECT clipe_ajuste_s FROM cameras WHERE id=?', [ev.camera_id]).catch(() => null))?.clipe_ajuste_s || 0);
-      const off = Math.min(Math.max(0, dur - 0.1), Math.max(0, Math.round((tS - usar[0].ini + aj) * 10) / 10));
+      // aprende o atraso do vídeo desta câmera (média móvel) para centrar os próximos clipes
+      let ajNovo = aj;
+      if (achou && ref.startsWith('câmera')) {
+        const k = usar.find((s) => b >= s.c && b < s.c + s.dur) || fin[0];
+        const L = k.ini + (b - k.c) - tS;
+        if (Math.abs(L) < 60) {
+          ajNovo = Math.round((aj ? aj * 0.6 + L * 0.4 : L) * 10) / 10;
+          if (ajNovo !== aj) await q('UPDATE cameras SET clipe_ajuste_s=? WHERE id=?', [Math.max(-20, Math.min(60, ajNovo)), ev.camera_id]);
+        }
+      }
+      const saltos = fin.filter((s, i) => i < fin.length - 1 && s.buraco > 0.8)
+        .map((s) => `${s.buraco.toFixed(1).replace('.', ',')} s aos ${(s.c - fin[0].c + s.dur).toFixed(1).replace('.', ',')} s`);
+      const fmt = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
       await q('UPDATE eventos SET clipe=?, clipe_offset_s=?, clipe_bytes=? WHERE id=?', [rel, off, bytes, ev.id]);
       await q("INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?, 'sistema', 'Clipe de vídeo gravado', ?)",
-        [ev.id, `${Math.round(dur)} s · infração aos ${off.toLocaleString('pt-BR')} s do clipe · horário de referência: ${ref}${aj ? ` · ajuste da câmera ${aj > 0 ? '+' : ''}${aj.toLocaleString('pt-BR')} s` : ''}`]);
+        [ev.id, `${Math.round(dur)} s · infração aos ${fmt(off)} s do clipe, ${como} · horário de referência: ${ref}`
+          + ` · atraso do vídeo ${fmt(achou ? ajNovo : aj)} s`
+          + (saltos.length ? ` · vídeo com falha de sinal: ${saltos.join(', ')}` : '')]);
       const { broadcast } = await import('../ws.js');
       broadcast('clipe', { evento_id: ev.id, clipe_url: `/media/${rel}`, clipe_offset_s: off });
     } catch (e) {
@@ -202,7 +319,7 @@ export function agendarClipe(ev) {
       console.warn(`[clipe #${ev.id}] falhou: ${e.message}`);
     }
   };
-  setTimeout(fazer, Math.max(500, t + (pos + SEG + 1) * 1000 - agora));
+  setTimeout(fazer, Math.max(500, (ate + SEG + 1) * 1000 - agora));
 }
 
 /** Apaga clipes vencidos. Os de infrações validadas ficam (são prova); descartados e não validados saem. */
