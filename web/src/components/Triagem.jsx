@@ -1,8 +1,8 @@
 // Peças da mesa de triagem: barra da fila, prazo, descarte com motivo, botões de decisão e cronômetro.
 // Regras: docs/TRIAGEM.md
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
-import { useApp } from '../App.jsx';
+import { bus, useApp } from '../App.jsx';
 import { Icon, fmtTempo } from '../ui.jsx';
 
 /** Prazo do registro: "faltam 9 dias" · "vencido há 2 dias", na cor do alerta. */
@@ -70,10 +70,11 @@ export function DescarteDialog({ titulo = 'Descartar registro', qtd, onOk, onClo
   };
   useEffect(() => {
     const k = (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
+      if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); return; }
       if (e.key === 'Enter' && !e.shiftKey && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); ok(); }
       const n = Number(e.key);
       if (motivos && e.target.tagName !== 'TEXTAREA' && n >= 1 && n <= Math.min(9, motivos.length)) { setSel(motivos[n - 1].id); setErro(''); }
+      if (e.target.tagName !== 'TEXTAREA') e.stopImmediatePropagation(); // o registro por trás não recebe as teclas (V, Z, setas…)
     };
     window.addEventListener('keydown', k, true);
     return () => window.removeEventListener('keydown', k, true);
@@ -126,4 +127,83 @@ export function AcoesTriagem({ titulo, sub, acoes, ocupado, extra }) {
       ))}
     </div>
   );
+}
+
+/**
+ * Agente da triagem ao vivo (tela Triagem ao vivo e Vídeo Ao Vivo): modo Disponível/Pausa, o registro que o servidor
+ * entregou a ele e as decisões. ativo = o perfil pode triar e a triagem está ligada (senão o hook não chama a API).
+ */
+export function useAgenteAoVivo(ativo = true) {
+  const { toast, triagem } = useApp();
+  const [eu, setEu] = useState(null); // { modo, status, atual, atual_s, modo_s }
+  const [ocupado, setOcupado] = useState(false);
+  const [sessao, setSessao] = useState({ validados: 0, descartados: 0, devolvidos: 0 });
+  const modoRef = useRef(null);
+
+  const ler = useCallback(() => {
+    if (!ativo) return Promise.resolve();
+    return api('/triagem/minha').then((r) => { setEu(r); modoRef.current = r.modo; }).catch((e) => toast(e.message, 'bad'));
+  }, [toast, ativo]);
+  useEffect(() => { ler(); }, [ler]);
+  useEffect(() => {
+    if (!ativo) return undefined;
+    const chegou = () => ler(); // o servidor entregou um registro a este agente
+    const reconectou = () => { // servidor reiniciou ou a rede caiu: avisa de novo que está disponível/pausa
+      if (modoRef.current) setTimeout(() => api('/triagem/agente', { method: 'POST', body: { modo: modoRef.current } }).then(setEu).catch(() => {}), 500);
+      else ler();
+    };
+    bus.addEventListener('triagem_atribuido', chegou);
+    bus.addEventListener('hello', reconectou);
+    return () => { bus.removeEventListener('triagem_atribuido', chegou); bus.removeEventListener('hello', reconectou); };
+  }, [ler, ativo]);
+
+  const modo = async (m) => {
+    try { const r = await api('/triagem/agente', { method: 'POST', body: { modo: m } }); setEu(r); modoRef.current = r.modo; } catch (e) { toast(e.message, 'bad'); }
+  };
+  /** lancar = devolve o erro para quem chamou (o pop-up de descarte mostra o erro nele mesmo) */
+  const decidir = async (acao, extra = {}, lancar = false) => {
+    if (!eu?.atual) return;
+    setOcupado(true);
+    const id = eu.atual;
+    try {
+      const r = await api(`/triagem/${id}/decidir`, { method: 'POST', body: { acao, ...extra } });
+      setEu(r);
+      const k = { validar: 'validados', descartar: 'descartados', devolver: 'devolvidos' }[acao];
+      setSessao((x) => ({ ...x, [k]: x[k] + 1 }));
+      toast(acao === 'validar' ? `#${id} validado${(triagem?.regras?.etapas ?? 2) >= 2 ? ': segue para a revisão' : ' e aprovado'}.` : acao === 'descartar' ? `#${id} descartado.` : `#${id} devolvido: vai para outro agente.`);
+    } catch (e) {
+      setOcupado(false);
+      if (lancar) throw e;
+      toast(e.message, 'bad'); ler();
+      return;
+    }
+    setOcupado(false);
+  };
+  return { eu, ocupado, sessao, modo, decidir, ler };
+}
+
+/** Botões de decisão da 1ª etapa (Validar, Descartar, Devolver) sobre o registro que está com o agente. */
+export function acoesAgente({ decidir, setDescartar }) {
+  return [
+    { k: 'V', rotulo: 'Validar', icone: 'check', cls: 'pri', fn: () => decidir('validar') },
+    { k: 'D', rotulo: 'Descartar', icone: 'x', cls: 'danger', fn: () => setDescartar(true) },
+    { k: 'N', rotulo: 'Devolver', icone: 'undo', fn: () => decidir('devolver'), title: 'Não consegue decidir? Volta para a fila e vai para outro agente.' },
+  ];
+}
+
+/**
+ * Registro em "tela cheia" sem rolagem: mede o espaço que sobra até o fim da janela e devolve o estilo
+ * (altura do bloco e --tri-img-h, a altura máxima das fotos e do vídeo).
+ */
+export function useAlturaTela(ref, ativo) {
+  const [h, setH] = useState(null);
+  useEffect(() => {
+    if (!ativo) { setH(null); return undefined; }
+    const medir = () => { const el = ref.current; if (el) setH(Math.max(420, window.innerHeight - el.getBoundingClientRect().top - 14)); };
+    medir();
+    const t = setTimeout(medir, 300); // depois que a barra e os filtros terminam de montar
+    window.addEventListener('resize', medir);
+    return () => { clearTimeout(t); window.removeEventListener('resize', medir); };
+  }, [ativo, ref]);
+  return h ? { height: h, '--tri-img-h': `${h - 178}px` } : undefined;
 }

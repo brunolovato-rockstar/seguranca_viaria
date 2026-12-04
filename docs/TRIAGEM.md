@@ -107,7 +107,10 @@ Quando o lote fecha, o registro não muda de estado: ganha `status_prf = 'fila'`
 
 ### 4.1 Regras da distribuição
 
-- **Agente ao vivo** é quem está com a tela Triagem ao vivo aberta e escolheu **Disponível** ou **Pausa**.
+- **Agente ao vivo** é quem está com a tela **Triagem ao vivo** ou **Vídeo Ao Vivo** aberta e escolheu **Disponível** ou **Pausa**.
+- **No Vídeo Ao Vivo:** a faixa "Triagem ao vivo", acima das câmeras, tem Disponível e Pausa. A infração entregue ao agente abre num pop-up por cima do vídeo, com Validar, Descartar e Devolver.
+  - Fechar (Esc) só esconde o pop-up: o registro continua com o agente, e o botão "Abrir #id" na faixa traz de volta.
+  - Com dois ou mais agentes, cada infração vai para um só.
 - **Agente ativo** está Disponível ou tem um registro em análise ao vivo.
 - **Um registro por vez.** A próxima infração só chega quando o agente decide a atual.
 - **Ordem da fila:** a infração mais antiga primeiro (`ocorrido_em`). Como o prazo conta a partir da infração, o mais antigo é também o mais perto do prazo.
@@ -138,10 +141,25 @@ Quando o lote fecha, o registro não muda de estado: ganha `status_prf = 'fila'`
 - Depois de reiniciar, o servidor espera **45 s** para as telas reconectarem; a tela ao vivo reenvia o modo sozinha.
 - Uma verificação a cada 60 s solta o que tiver ficado preso.
 
+### 4.4 Vídeo da infração
+
+- O clipe fica pronto uns 20 s depois da infração. Até lá, a aba mostra "Vídeo: gerando…" e o registro se atualiza sozinho.
+- Se o clipe não sair, o histórico do registro ganha a linha **"Sem clipe de vídeo"** com o motivo, e a aba mostra "Sem vídeo" com esse motivo. Os motivos possíveis:
+  - câmera sem RTSP no buffer;
+  - vídeo parado no horário da infração;
+  - falha do ffmpeg;
+  - pouco espaço em disco.
+- A decisão não depende do vídeo: dá para validar só com as fotos.
+
 ## 5. Passivo e revisão
 
 - Lista ordenada pelo prazo, com filtros por tipo, câmera, prazo (alerta 1, 2, 3 e vencidos), período e placa.
 - **Próximo, próximo:** depois de cada decisão, abre sozinho o próximo dos mesmos filtros.
+- **Tela cheia (F):** a lista e os filtros recolhem numa faixa à esquerda, que mostra o total, os filtros ligados e quantos já foram feitos. O registro ocupa a tela sem rolagem:
+  - foto ou vídeo grande à esquerda;
+  - placa, dados e histórico numa coluna à direita;
+  - os botões de decisão no topo.
+  A escolha fica guardada no navegador. A Triagem ao vivo usa o mesmo layout.
 - **Passivo:**
   - Validar, Descartar ou Pular.
   - Descarte em grupo: só registros pendentes, com o mesmo motivo; o que já estiver com alguém é ignorado.
@@ -317,7 +335,9 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | Login e permissão (`requireAuth`, `exige`, `pode`) | `server/src/auth.js` |
 | Usuários e perfis (`/api/usuarios`, `/api/perfis`) | `server/src/routes/usuarios.js` |
 | Entrada da infração na triagem | `services/ingest.js` e `services/velocidadeMedia.js` (`entrou(id)`) |
-| Presença por tela (WebSocket) | `server/src/ws.js` → `triagem.paginaMudou()` |
+| Presença por tela (WebSocket) | `server/src/ws.js` → `triagem.paginaMudou()` (telas ao vivo: `TELAS_AOVIVO`) |
+| Pop-up da triagem no Vídeo Ao Vivo | `web/src/pages/AoVivo.jsx` + `useAgenteAoVivo()` em `components/Triagem.jsx` |
+| Clipe e "Sem clipe de vídeo" | `server/src/services/clipes.js` (`semVideo()`) |
 | API da PRF (lotes, `revisado_por`) | `server/src/routes/prf.js` |
 | Banco: tabelas e migração | `db/schema.sql`, `server/scripts/db-init.js` |
 | Telas | `web/src/pages/TriagemAoVivo.jsx`, `TriagemFila.jsx` (Passivo e Revisão), `TriagemPainel.jsx`, `TriagemLotes.jsx`, `TriagemRegras.jsx`, `Usuarios.jsx` |

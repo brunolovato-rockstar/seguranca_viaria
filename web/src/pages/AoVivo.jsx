@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, getToken, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
-import { AN_ICON, AnBadge, Head, Icon, Plate, fmtDur, fmtT, groupOf } from '../ui.jsx';
+import { AN_ICON, AnBadge, Head, Icon, Plate, TRI, fmtDur, fmtT, groupOf } from '../ui.jsx';
 import EventModal from '../components/EventModal.jsx';
+import { AcoesTriagem, Cronometro, DescarteDialog, acoesAgente, useAgenteAoVivo } from '../components/Triagem.jsx';
+import { STATUS_AGENTE } from './TriagemAoVivo.jsx';
 
 export function LiveVideo({ cam }) {
   const [v, setV] = useState(null);
@@ -135,7 +137,13 @@ export default function AoVivo() {
   const [open, setOpen] = useState(null);
   const [now, setNow] = useState(new Date());
   const [captura, setCaptura] = useState(true);
-  const { user, toast, pode } = useApp();
+  const { user, toast, pode, triagem } = useApp();
+  // triagem pelo Vídeo Ao Vivo: o agente acompanha as câmeras e a infração entregue a ele abre num pop-up por cima
+  const podeTriar = pode('triagem_aovivo', 'agir') && triagem?.regras?.ativa !== false;
+  const ag = useAgenteAoVivo(podeTriar);
+  const [triMin, setTriMin] = useState(false);   // pop-up minimizado (o registro continua com o agente)
+  const [triDescartar, setTriDescartar] = useState(false);
+  useEffect(() => { setTriMin(false); }, [ag.eu?.atual]);
   // gravação sob demanda: camera_id -> { id, inicio } das gravações em andamento (qualquer usuário)
   const [grav, setGrav] = useState({});
   const [gravBusy, setGravBusy] = useState(false);
@@ -213,8 +221,10 @@ export default function AoVivo() {
     const onSt = (e) => setStatus((s) => ({ ...s, [e.detail.camera_id]: e.detail.status }));
     bus.addEventListener('evento', onEv);
     bus.addEventListener('evento_atualizado', onUpd);
+    const onTri = (e) => { const d = e.detail; setFeed((f) => f.map((x) => (x.id === d.id ? { ...x, triagem: d.triagem, triagem_usuario: d.triagem_usuario } : x))); };
+    bus.addEventListener('triagem_evento', onTri);
     bus.addEventListener('camera_status', onSt);
-    return () => { bus.removeEventListener('evento', onEv); bus.removeEventListener('evento_atualizado', onUpd); bus.removeEventListener('camera_status', onSt); };
+    return () => { bus.removeEventListener('evento', onEv); bus.removeEventListener('evento_atualizado', onUpd); bus.removeEventListener('triagem_evento', onTri); bus.removeEventListener('camera_status', onSt); };
   }, []);
   useEffect(() => { if (sel) localStorage.setItem('sv_cam', sel); }, [sel]);
   // lista inicial já sem os analíticos escondidos (senão o ANPR ocupa tudo)
@@ -235,7 +245,7 @@ export default function AoVivo() {
   return (
     <>
       <Head crumb="Monitoramento" title="Vídeo Ao Vivo">
-        <span className={`toggle ${captura ? 'on' : ''}`} onClick={toggleCaptura} role="switch" aria-checked={captura}
+        <span className={`toggle ${captura ? 'on' : ''} ${pode('ao_vivo', 'agir') ? '' : 'ro'}`} onClick={() => pode('ao_vivo', 'agir') && toggleCaptura()} role="switch" aria-checked={captura}
           title={captura ? 'Eventos da câmera estão sendo gravados como registros' : 'Ao vivo continua, mas nenhum evento é gravado'}>
           <span className="sw" />{captura ? 'Captura de eventos ligada' : 'Captura pausada'}
         </span>
@@ -255,6 +265,21 @@ export default function AoVivo() {
           ? <button className="btn rec on" disabled={gravBusy} onClick={() => pararGrav(cam)} title="Parar e salvar a gravação"><Icon n="stop" />Parar · {gTempo}</button>
           : <button className="btn rec" disabled={gravBusy} onClick={() => iniciarGrav(cam)} title="Grava o vídeo desta câmera no servidor até você clicar em Parar"><Icon n="rec" />Gravar vídeo</button>)}
       </Head>
+      {podeTriar && ag.eu && (
+        <div className={`tri-faixa ${ag.eu.atual ? 'tem' : ''}`}>
+          <b><Icon n="inbox" />Triagem ao vivo</b>
+          <div className="segtabs">
+            <button className={ag.eu.modo === 'disponivel' ? 'on' : ''} onClick={() => ag.modo('disponivel')}><Icon n="check" />Disponível</button>
+            <button className={ag.eu.modo === 'pausa' ? 'on warn' : ''} onClick={() => ag.modo('pausa')}><Icon n="pause" />Pausa</button>
+          </div>
+          {ag.eu.modo && <span className={`badge ${(STATUS_AGENTE[ag.eu.status] || STATUS_AGENTE.offline)[0]} tri-st`}><i />{(STATUS_AGENTE[ag.eu.status] || STATUS_AGENTE.offline)[1]}</span>}
+          <span className="muted">{ag.eu.atual ? <>Você tem o registro <b>#{ag.eu.atual}</b> para decidir.</>
+            : ag.eu.modo === 'disponivel' ? `Aguardando: a próxima infração abre aqui por cima do vídeo${triagem?.fila ? ` (${triagem.fila} na fila)` : ''}.`
+              : ag.eu.modo === 'pausa' ? 'Em pausa: você não recebe infrações.' : 'Fique Disponível para receber as infrações enquanto acompanha as câmeras.'}</span>
+          <span className="sp" />
+          {ag.eu.atual && triMin && <button className="btn sm pri" onClick={() => setTriMin(false)}><Icon n="eye" />Abrir #{ag.eu.atual}</button>}
+        </div>
+      )}
       {!cams.length ? <div className="panel empty">Nenhuma câmera ativa. Cadastre em Câmeras.</div> : (
         <div className="live-grid">
           <div className="viewer">
@@ -296,7 +321,8 @@ export default function AoVivo() {
                     <small>{e.camera_codigo} · {fmtT(e.ocorrido_em)}</small>
                     {e.status_validacao === 'validado'
                       ? <span className="vmini ok"><Icon n="check" />{e.validado_por_usuario}</span>
-                      : <span className="vmini">Aguardando validação</span>}
+                      : triagem?.regras?.ativa !== false && e.triagem && e.triagem !== 'na' ? <span className="vmini">{(TRI[e.triagem] || TRI.na)[1]}{e.triagem_usuario ? ` · ${e.triagem_usuario}` : ''}</span>
+                        : <span className="vmini">Aguardando validação</span>}
                   </div>
                 </button>
               ))}
@@ -304,8 +330,17 @@ export default function AoVivo() {
           </div>
         </div>
       )}
-      {open && <EventModal id={open} ids={visivel.map((x) => x.id)} onClose={() => setOpen(null)}
+      {open && !(podeTriar && ag.eu?.atual && !triMin) && <EventModal id={open} ids={visivel.map((x) => x.id)} onClose={() => setOpen(null)}
         onChange={(ev) => setFeed((f) => f.map((x) => (x.id === ev.id ? ev : x)))} />}
+      {podeTriar && ag.eu?.atual && !triMin && (
+        <EventModal id={ag.eu.atual} onClose={() => setTriMin(true)} acoes={(
+          <AcoesTriagem ocupado={ag.ocupado || triDescartar}
+            titulo={<>Infração para você decidir <Cronometro key={ag.eu.atual} s={ag.eu.atual_s} prefixo="há " /></>}
+            sub="Fechar (Esc) só esconde: o registro continua com você até decidir."
+            acoes={acoesAgente({ decidir: ag.decidir, setDescartar: setTriDescartar })} />
+        )} />
+      )}
+      {triDescartar && ag.eu?.atual && <DescarteDialog onClose={() => setTriDescartar(false)} onOk={async (d) => { await ag.decidir('descartar', d, true); setTriDescartar(false); }} />}
     </>
   );
 }

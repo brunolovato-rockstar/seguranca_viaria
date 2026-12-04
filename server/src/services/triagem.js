@@ -50,6 +50,8 @@ async function mudar(id, { de, para, user, dono, set = {}, acao, detalhe = null,
   const u = quem(user);
   await q('INSERT INTO evento_log (evento_id, usuario_id, usuario_txt, acao, detalhe, motivo, estado_de, estado_para, duracao_s) VALUES (?,?,?,?,?,?,?,?,?)',
     [id, u.id, u.txt, acao, detalhe, motivo, e.triagem, para, dur == null ? null : Math.round(dur * 10) / 10]);
+  // aviso leve para as telas que mostram o registro (feed do Vídeo Ao Vivo, listas)
+  broadcast('triagem_evento', { id, triagem: para, triagem_usuario: set.triagem_usuario_id ? (user?.usuario || null) : null });
   return e;
 }
 const log = (id, user, acao, detalhe = null) => {
@@ -58,13 +60,15 @@ const log = (id, user, acao, detalhe = null) => {
 };
 
 // ---------------------------------------------------------------- agentes e telas abertas
-// Agente ao vivo = usuário com a tela Triagem ao vivo aberta e que escolheu Disponível ou Pausa.
-const PAG = { aovivo: '/triagem/ao-vivo', passivo: '/triagem/passivo', revisao: '/triagem/revisao' };
+// Agente ao vivo = usuário com a tela Triagem ao vivo (ou Vídeo Ao Vivo) aberta e que escolheu Disponível ou Pausa.
+// No Vídeo Ao Vivo o agente acompanha as câmeras e a infração abre num pop-up por cima.
+const PAG = { aovivo: '/triagem/ao-vivo', video: '/ao-vivo', passivo: '/triagem/passivo', revisao: '/triagem/revisao' };
+const TELAS_AOVIVO = [PAG.aovivo, PAG.video];
 const telas = new Map();   // socket → { user, path }
 const agentes = new Map(); // userId → { id, usuario, nome, modo: 'disponivel'|'pausa', desde, livreDesde }
 
-const naTela = (userId, path) => [...telas.values()].some((t) => t.user.id === userId && t.path === path);
-const agenteOnline = (a) => naTela(a.id, PAG.aovivo);
+const naTela = (userId, path) => [...telas.values()].some((t) => t.user.id === userId && (Array.isArray(path) ? path.includes(t.path) : t.path === path));
+const agenteOnline = (a) => naTela(a.id, TELAS_AOVIVO);
 
 /** WebSocket avisou: a pessoa abriu outra tela (path) ou fechou o sistema (path = null). */
 export function paginaMudou(socket, user, path) {
@@ -75,7 +79,7 @@ export function paginaMudou(socket, user, path) {
     setTimeout(() => verificarSoltos().catch((e) => console.error('[triagem]', e.message)), 20000); // tolera recarregar a página
     avisar();
   }
-  if (path === PAG.aovivo) avisar();
+  if (TELAS_AOVIVO.includes(path)) avisar();
 }
 
 /** Há alguém triando ao vivo (disponível ou com um registro aberto)? */
@@ -139,7 +143,7 @@ export function verificarSoltos() {
     const presos = await q("SELECT id, triagem, triagem_origem, triagem_usuario_id FROM eventos WHERE triagem IN ('analise','revisao')");
     let n = 0;
     for (const e of presos) {
-      const pag = e.triagem === 'revisao' ? PAG.revisao : e.triagem_origem === 'aovivo' ? PAG.aovivo : PAG.passivo;
+      const pag = e.triagem === 'revisao' ? PAG.revisao : e.triagem_origem === 'aovivo' ? TELAS_AOVIVO : PAG.passivo;
       if (naTela(e.triagem_usuario_id, pag)) continue;
       await soltarInterno(e, null, 'O usuário saiu da tela');
       n += 1;
@@ -440,6 +444,7 @@ export async function statusAgentes() {
   const porUser = new Map();
   for (const t of telas.values()) {
     if (!Object.values(PAG).includes(t.path)) continue;
+    if (t.path === PAG.video && !agentes.has(t.user.id)) continue; // no Vídeo Ao Vivo só conta quem entrou na triagem
     const u = porUser.get(t.user.id) || { id: t.user.id, usuario: t.user.usuario, nome: t.user.nome, telas: new Set() };
     u.telas.add(t.path); porUser.set(t.user.id, u);
   }
@@ -447,7 +452,7 @@ export async function statusAgentes() {
   return [...porUser.values()].map((u) => {
     const a = agentes.get(u.id);
     const item = comItem.find((x) => x.uid === u.id);
-    const aoVivo = u.telas.has(PAG.aovivo);
+    const aoVivo = u.telas.has(PAG.aovivo) || u.telas.has(PAG.video);
     const status = item ? (item.triagem === 'revisao' ? 'em_revisao' : 'em_analise')
       : aoVivo && a?.modo === 'disponivel' ? 'disponivel' : aoVivo && a?.modo === 'pausa' ? 'pausa' : u.telas.size ? 'na_tela' : 'offline';
     return {

@@ -1,12 +1,12 @@
 // Passivo e Revisão: lista ordenada pelo prazo (o mais antigo primeiro) com o registro aberto ao lado.
 // Passivo = 1ª etapa do que chegou sem agente ativo. Revisão = 2ª etapa: tudo o que os agentes validaram.
 // "Próximo, próximo": depois de decidir, o seguinte dos mesmos filtros abre sozinho. Regras: docs/TRIAGEM.md
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
 import { AN_ICON, Head, Icon, Plate, fmtDT, groupOf } from '../ui.jsx';
 import EventModal from '../components/EventModal.jsx';
-import { AcoesTriagem, BarraFila, Cronometro, DescarteDialog, PrazoChip } from '../components/Triagem.jsx';
+import { AcoesTriagem, BarraFila, Cronometro, DescarteDialog, PrazoChip, useAlturaTela } from '../components/Triagem.jsx';
 
 export const TriagemPassivo = () => <Fila tipo="passivo" />;
 export const TriagemRevisao = () => <Fila tipo="revisao" />;
@@ -30,6 +30,10 @@ function Fila({ tipo }) {
   const [feitos, setFeitos] = useState(0);
   const [fim, setFim] = useState(false);
   const filtros = useMemo(() => Object.fromEntries(Object.entries(f).filter(([, v]) => v)), [f]);
+  // tela cheia: a lista e os filtros recolhem numa faixa à esquerda e o registro ocupa a tela, sem rolagem
+  const [foco, setFoco] = useState(() => localStorage.getItem('sv_tri_foco') !== '0');
+  useEffect(() => { localStorage.setItem('sv_tri_foco', foco ? '1' : '0'); }, [foco]);
+  const split = useRef(null);
 
   const carregar = useCallback(() => {
     const qs = new URLSearchParams({ ...filtros, size });
@@ -86,6 +90,14 @@ function Fila({ tipo }) {
   const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setSel(new Set()); };
   const regras = triagem?.regras || { alertas: [15, 20, 23], prazo_dias: 25, etapas: 2 };
   const itemAtual = lista?.items.find((i) => i.id === atual);
+  const cheia = foco && !!atual;
+  const alto = useAlturaTela(split, cheia);
+  useEffect(() => { // F alterna tela cheia / lista
+    const k = (e) => { if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.target.closest('input,select,textarea') && !document.querySelector('.tri-dlg-bg, .zv')) setFoco((x) => !x); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  const nFiltros = Object.keys(filtros).length;
   const restam = lista ? lista.total : 0;
   const pct = feitos + restam ? Math.round((feitos / (feitos + restam)) * 100) : 0;
 
@@ -103,10 +115,12 @@ function Fila({ tipo }) {
     <>
       <Head crumb="Triagem" title={revisao ? 'Revisão (2ª etapa)' : 'Triagem do passivo'}>
         {lista && <span className="muted tri-resumo">{lista.total} {revisao ? 'aguardando revisão' : 'pendentes'}{lista.items[0] && <> · mais antigo de {fmtDT(lista.items[0].ocorrido_em).slice(0, 10)}</>}</span>}
+        {atual && <button className={`btn ${foco ? 'on' : ''}`} onClick={() => setFoco(!foco)} title="Registro na tela toda, sem rolar; a lista e os filtros recolhem à esquerda (F)">
+          <Icon n={foco ? 'stack' : 'zoom'} />{foco ? 'Mostrar lista' : 'Tela cheia'}<kbd>F</kbd></button>}
         {podeAgir && !atual && <button className="btn pri" disabled={ocupado || !lista?.total} onClick={() => pegar()}><Icon n="chevR" />Começar pelo mais antigo</button>}
       </Head>
       <BarraFila compacta />
-      {revisao && lista && (
+      {revisao && lista && !cheia && (
         <div className="tri-tipos">
           <button className={!f.chaves ? 'on' : ''} onClick={() => setF({ ...f, chaves: '' })}>Todos os tipos <b>{lista.tipos.reduce((a, t) => a + t.n, 0)}</b></button>
           {lista.tipos.map((t) => (
@@ -115,7 +129,14 @@ function Fila({ tipo }) {
           ))}
         </div>
       )}
-      <div className={`tri-split ${atual ? 'com-reg' : ''}`}>
+      <div ref={split} className={`tri-split ${atual ? 'com-reg' : ''} ${cheia ? 'foco' : ''}`} style={alto}>
+        {cheia && (
+          <button className="panel tri-recolhida" onClick={() => setFoco(false)} title="Mostrar a lista e os filtros (F)">
+            <Icon n="chevR" /><span>Lista · {lista?.total ?? '…'}{revisao ? ' para revisar' : ' no passivo'}</span>
+            {nFiltros > 0 && <em title="Há filtros ligados">{nFiltros} filtro{nFiltros > 1 ? 's' : ''}</em>}
+            {feitos > 0 && <b>{feitos} feitos</b>}
+          </button>
+        )}
         <div className="panel tri-lista">
           <div className="filters">
             {!revisao && <div className="f"><label>Tipo</label><select value={f.chaves} onChange={set('chaves')}><option value="">Todos</option>{lista?.tipos.map((t) => <option key={t.chave} value={t.chave}>{t.nome || t.chave} ({t.n})</option>)}</select></div>}
@@ -160,7 +181,7 @@ function Fila({ tipo }) {
         </div>
         {atual && (
           <div className="tri-reg">
-            <EventModal id={atual} embutido onClose={fechar} acoes={(
+            <EventModal id={atual} embutido cheia={cheia} onClose={fechar} acoes={(
               <AcoesTriagem ocupado={ocupado || !!descartar}
                 titulo={<>{revisao ? 'Revisar' : 'Triar'} #{atual} <Cronometro key={atual} s={desde} prefixo="há " /></>}
                 sub={revisao ? `Validado por ${itemAtual?.validado_por_usuario || 'outro agente'}. Aprovar põe no lote do dia.` : 'Pelo passivo · Validar assina com o seu usuário.'}

@@ -1,59 +1,23 @@
 // Triagem ao vivo (1ª etapa): o agente fica Disponível e recebe uma infração por vez, a mais antiga da fila.
-// A próxima só chega quando ele decide a atual. Sem tempo limite. Regras: docs/TRIAGEM.md
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api.js';
-import { bus, useApp } from '../App.jsx';
+// A próxima só chega quando ele decide a atual. Sem tempo limite. Também dá para triar pelo Vídeo Ao Vivo
+// (a infração abre num pop-up por cima das câmeras). Regras: docs/TRIAGEM.md
+import { useRef, useState } from 'react';
+import { useApp } from '../App.jsx';
 import { Head, Icon, fmtTempo } from '../ui.jsx';
 import EventModal from '../components/EventModal.jsx';
-import { AcoesTriagem, BarraFila, Cronometro, DescarteDialog } from '../components/Triagem.jsx';
+import { AcoesTriagem, BarraFila, Cronometro, DescarteDialog, acoesAgente, useAgenteAoVivo, useAlturaTela } from '../components/Triagem.jsx';
 
-const STATUS = {
+export const STATUS_AGENTE = {
   disponivel: ['st-ok', 'Disponível'], em_analise: ['st-acc', 'Em análise'], pausa: ['st-warn', 'Em pausa'], offline: ['st-mute', 'Fora da distribuição'],
 };
 
 export default function TriagemAoVivo() {
-  const { toast, triagem } = useApp();
-  const [eu, setEu] = useState(null);       // { modo, status, atual, atual_s, modo_s }
-  const [ocupado, setOcupado] = useState(false);
+  const { triagem } = useApp();
+  const { eu, ocupado, sessao, modo, decidir } = useAgenteAoVivo(true);
   const [descartar, setDescartar] = useState(false);
-  const [sessao, setSessao] = useState({ validados: 0, descartados: 0, devolvidos: 0 });
-  const modoRef = useRef(null);
-
-  const ler = useCallback(() => api('/triagem/minha').then((r) => { setEu(r); modoRef.current = r.modo; }).catch((e) => toast(e.message, 'bad')), [toast]);
-  useEffect(() => { ler(); }, [ler]);
-  useEffect(() => {
-    const chegou = () => ler(); // o servidor entregou um registro a este agente
-    const reconectou = () => { // servidor reiniciou ou a rede caiu: avisa de novo que está disponível/pausa
-      if (modoRef.current) setTimeout(() => api('/triagem/agente', { method: 'POST', body: { modo: modoRef.current } }).then(setEu).catch(() => {}), 500);
-      else ler();
-    };
-    bus.addEventListener('triagem_atribuido', chegou);
-    bus.addEventListener('hello', reconectou);
-    return () => { bus.removeEventListener('triagem_atribuido', chegou); bus.removeEventListener('hello', reconectou); };
-  }, [ler]);
-
-  const modo = async (m) => {
-    try { const r = await api('/triagem/agente', { method: 'POST', body: { modo: m } }); setEu(r); modoRef.current = r.modo; } catch (e) { toast(e.message, 'bad'); }
-  };
-  const decidir = async (acao, extra = {}, lancar = false) => {
-    if (!eu?.atual) return;
-    setOcupado(true);
-    try {
-      const id = eu.atual;
-      const r = await api(`/triagem/${id}/decidir`, { method: 'POST', body: { acao, ...extra } });
-      setEu(r);
-      const k = { validar: 'validados', descartar: 'descartados', devolver: 'devolvidos' }[acao];
-      setSessao((s) => ({ ...s, [k]: s[k] + 1 }));
-      toast(acao === 'validar' ? `#${id} validado${triagem?.regras?.etapas >= 2 ? ': segue para a revisão' : ' e aprovado'}.` : acao === 'descartar' ? `#${id} descartado.` : `#${id} devolvido: vai para outro agente.`);
-    } catch (e) {
-      setOcupado(false);
-      if (lancar) throw e; // o pop-up de descarte mostra o erro
-      toast(e.message, 'bad'); ler();
-    }
-    setOcupado(false);
-  };
-
-  const st = STATUS[eu?.status] || STATUS.offline;
+  const caixa = useRef(null);
+  const alto = useAlturaTela(caixa, !!eu?.atual);
+  const st = STATUS_AGENTE[eu?.status] || STATUS_AGENTE.offline;
   const etapas = triagem?.regras?.etapas ?? 2;
   const total = sessao.validados + sessao.descartados + sessao.devolvidos;
   return (
@@ -68,16 +32,12 @@ export default function TriagemAoVivo() {
       <BarraFila />
       {total > 0 && <div className="tri-sessao">Nesta sessão: <b>{total}</b> triados · {sessao.validados} validados · {sessao.descartados} descartados · {sessao.devolvidos} devolvidos</div>}
       {eu?.atual ? (
-        <div className="tri-reg">
-          <EventModal id={eu.atual} embutido onClose={() => {}} acoes={(
+        <div className="tri-reg tri-alto" ref={caixa} style={alto}>
+          <EventModal id={eu.atual} embutido cheia onClose={() => {}} acoes={(
             <AcoesTriagem ocupado={ocupado || descartar}
               titulo={<>Sua vez: decida este registro <Cronometro key={eu.atual} s={eu.atual_s} prefixo="em análise há " /></>}
               sub={etapas >= 2 ? 'Validar assina com o seu usuário e manda para a revisão (2ª etapa).' : 'Validar assina com o seu usuário e o registro entra no lote do dia.'}
-              acoes={[
-                { k: 'V', rotulo: 'Validar', icone: 'check', cls: 'pri', fn: () => decidir('validar') },
-                { k: 'D', rotulo: 'Descartar', icone: 'x', cls: 'danger', fn: () => setDescartar(true) },
-                { k: 'N', rotulo: 'Devolver', icone: 'undo', fn: () => decidir('devolver'), title: 'Não consegue decidir? Volta para a fila e vai para outro agente.' },
-              ]} />
+              acoes={acoesAgente({ decidir, setDescartar })} />
           )} />
         </div>
       ) : (
@@ -92,7 +52,7 @@ export default function TriagemAoVivo() {
               <p>Você recebe uma infração por vez, a mais antiga da fila. A próxima só chega quando você decidir a atual: validar, descartar com motivo ou devolver.</p>
               <button className="btn pri lg" onClick={() => modo('disponivel')}><Icon n="check" />Ficar disponível</button></>
           )}
-          <small className="muted">Sem nenhum agente ativo, as infrações novas vão para o Passivo. Fechar esta tela tira você da distribuição.</small>
+          <small className="muted">Prefere acompanhar as câmeras? No <b>Vídeo Ao Vivo</b> você também fica disponível, e a infração abre num pop-up por cima do vídeo. Sem nenhum agente ativo, as infrações novas vão para o Passivo. Fechar a tela tira você da distribuição.</small>
         </div>
       )}
       {descartar && eu?.atual && <DescarteDialog onClose={() => setDescartar(false)} onOk={async (d) => { await decidir('descartar', d, true); setDescartar(false); }} />}

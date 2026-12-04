@@ -1377,3 +1377,52 @@ tr.inativo td { opacity: .55; }
 .pm-no { color: var(--line2); font-weight: 400; }
 .pm-bar { position: sticky; bottom: -28px; display: flex; gap: 10px; align-items: center; justify-content: flex-end; padding: 12px 0; background: var(--bg); }
 .pm-bar .btn:first-child { margin-right: auto; }
+.dt-midia button:disabled { cursor: default; opacity: .75; }
+.dt-midia button.sem { color: var(--warn); border-color: var(--warn); }
+.dt-midia-motivo { align-self: center; margin-left: 6px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* triagem pelo Vídeo Ao Vivo */
+.tri-faixa { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 12px; border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: 6px; background: var(--panel); font-size: 13px; }
+.tri-faixa > b { display: inline-flex; align-items: center; gap: 6px; }
+.tri-faixa > b svg { width: 16px; height: 16px; color: var(--blue); }
+.tri-faixa .segtabs button { height: 28px; }
+.tri-faixa .sp { margin-left: auto; }
+.tri-faixa.tem { border-left-color: var(--warn); background: var(--warn-bg); }
+/* triagem: registro em tela cheia, sem rolagem (Passivo, Revisão e Triagem ao vivo) */
+.btn.on { border-color: var(--blue); color: var(--blue); background: var(--acc-bg); }
+.ptitle .btn kbd { background: var(--mute-bg); color: var(--muted); }
+.tri-split.foco { grid-template-columns: 46px minmax(0, 1fr); align-items: stretch; }
+.tri-split.foco > .tri-lista { display: none; }
+.tri-split.foco > .tri-reg { height: 100%; min-height: 0; }
+.tri-alto { min-height: 0; }
+.tri-recolhida { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; cursor: pointer; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.tri-recolhida:hover { border-color: var(--blue); color: var(--blue); }
+.tri-recolhida span, .tri-recolhida em, .tri-recolhida b { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+.tri-recolhida em { font-style: normal; font-size: 11px; padding: 6px 2px; border-radius: 3px; background: var(--acc-bg); color: var(--blue); }
+.tri-recolhida b { font-size: 11px; color: var(--ok); }
+.modal.embutido.cheia { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.cheia > .dt-head { padding: 8px 16px; gap: 12px; }
+.cheia .dt-ic { width: 40px; height: 40px; border-radius: 8px; } .cheia .dt-ic svg { width: 22px; height: 22px; }
+.cheia .dt-tt h2 { font-size: 20px; }
+.cheia .dt-tt small { font-size: 10.5px; }
+.cheia > .tri-acoes { position: static; padding: 8px 16px; flex: none; }
+.cheia > .tri-acoes .btn.lg { height: 38px; }
+.cheia > .tri-dica { display: none; }
+.cheia .dt-corpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
+.cheia .dt-col-midia { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #05080b; overflow: auto; }
+.cheia .dt-col-midia > .dt-midia { flex: none; border-top: 0; }
+.cheia .dt-col-midia > .dt-imgs { flex: 1; min-height: 0; align-items: center; }
+.cheia .dt-imgs .cap { min-height: 0; }
+.cheia .dt-imgs .cap img { max-height: var(--tri-img-h, 52vh); }
+.cheia .dt-imgs.one .cap img { max-height: var(--tri-img-h, 60vh); }
+.cheia .dt-clipe-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cheia .dt-clipe { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.cheia .dt-clipe-v video { max-height: calc(var(--tri-img-h, 56vh) - 46px); }
+.cheia .dt-col-midia > .vm-res, .cheia .dt-col-midia > .vm-pts, .cheia .dt-col-midia > .vm-aprox-band { background: var(--panel); }
+.cheia .dt-col-info { min-height: 0; overflow: auto; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+.cheia .dt-col-info > .dt-chips { padding: 10px 14px; gap: 6px; }
+.cheia .dt-col-info > .kv { grid-template-columns: 1fr 1fr; gap: 10px 14px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.cheia .dt-col-info > .kv > div:first-child { grid-column: 1 / -1; }
+.cheia .dt-col-info > .dt-log { margin-top: auto; }
+.cheia .dt-col-info .tl li { grid-template-columns: 1fr; gap: 0; }
+.cheia .dt-col-info .vm-prova { margin: 0 14px 10px; }
+@media (max-width: 1100px) { .cheia .dt-corpo { grid-template-columns: minmax(0, 1fr) 260px; } }

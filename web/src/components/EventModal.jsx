@@ -19,7 +19,7 @@ const lerDados = (ev) => { try { return typeof ev?.dados === 'string' ? JSON.par
  * embutido: mostra o registro dentro de uma tela (Triagem ao vivo, Passivo, Revisão), sem a janela por cima.
  * acoes: faixa de decisão no lugar da faixa de validação (botões da triagem).
  */
-export default function EventModal({ id, ids = [], onClose, onChange, embutido = false, acoes = null }) {
+export default function EventModal({ id, ids = [], onClose, onChange, embutido = false, acoes = null, cheia = false }) {
   const { user, toast, pode, triagem } = useApp();
   const triagemAtiva = triagem ? triagem.regras?.ativa !== false : true;
   const nav = useNavigate();
@@ -35,13 +35,24 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
 
   useEffect(() => { setCur(id); }, [id]);
   const load = useCallback(() => api(`/eventos/${cur}`).then(setEv).catch((e) => toast(e.message, 'bad')), [cur, toast]);
-  useEffect(() => { setEv(null); setEdit(null); setZoom(null); setQuadro(null); load(); }, [load]);
+  useEffect(() => { setEv(null); setEdit(null); setZoom(null); setQuadro(null); setVerVideo(false); load(); }, [load]);
   // o clipe fica pronto alguns segundos depois da infração: atualiza quando chegar
   useEffect(() => {
     const on = (e) => { if (e.detail?.evento_id === cur) load(); };
     bus.addEventListener('clipe', on);
     return () => bus.removeEventListener('clipe', on);
   }, [cur, load]);
+
+  // vídeo da infração: fica pronto uns 20 s depois; até lá (ou se não sair) a aba mostra a situação
+  const logClipe = ev?.log?.find((l) => l.acao === 'Clipe de vídeo gravado' || l.acao === 'Sem clipe de vídeo');
+  const semClipe = !ev?.clipe_url && logClipe?.acao === 'Sem clipe de vídeo' ? logClipe.detalhe : null;
+  const gerandoClipe = !!ev && !ev.clipe_url && !logClipe && !!ev.analitico_infracao && ev.camera_id
+    && Date.now() - new Date(ev.recebido_em).getTime() < 10 * 60000;
+  useEffect(() => { // garante a atualização mesmo se o aviso do WebSocket se perder
+    if (!gerandoClipe) return undefined;
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [gerandoClipe, load]);
 
   const pos = ids.indexOf(cur);
   const prev = pos > 0 ? ids[pos - 1] : null;
@@ -137,7 +148,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
   const ultimaCorr = ev?.log?.find((l) => l.acao === 'Placa corrigida');
 
   const corpo = (
-        <div className={`modal ${embutido ? 'embutido' : ''}`}>
+        <div className={`modal ${embutido ? 'embutido' : ''} ${cheia ? 'cheia' : ''}`}>
           {!ev ? <div className="empty">Carregando…</div> : (
             <>
               <div className="dt-head" style={{ '--gc': g.c, '--gbg': g.bg }}>
@@ -158,6 +169,60 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                   {pode('registros', 'agir') && ev.analitico_infracao ? <button className="btn pri lg" onClick={validar}><Icon n="check" />Validar registro<kbd>V</kbd></button> : null}
                 </div>
               ))}
+              {cheia ? (
+                <div className="dt-corpo">
+                  <div className="dt-col-midia">
+              {(ev.clipe_url || gerandoClipe || semClipe) && (
+                <div className="dt-midia">
+                  <button className={!verVideo ? 'on' : ''} onClick={() => setVerVideo(false)}><Icon n="records" />Fotos</button>
+                  {ev.clipe_url ? <button className={verVideo ? 'on' : ''} onClick={() => setVerVideo(true)}><Icon n="film" />Vídeo da infração</button>
+                    : gerandoClipe ? <button disabled title="O clipe fica pronto alguns segundos depois da infração e aparece aqui sozinho"><Icon n="film" />Vídeo: gerando…</button>
+                      : <button disabled className="sem" title={semClipe}><Icon n="film" />Sem vídeo</button>}
+                  {semClipe && <span className="dt-midia-motivo">{semClipe}</span>}
+                </div>
+              )}
+              {ev.clipe_url && (
+                <div className="dt-clipe-wrap" style={verVideo ? undefined : { display: 'none' }}>
+                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} />
+                </div>
+              )}
+              {verVideo && ev.clipe_url ? null : vm ? (
+                <>
+                  <div className="vm-res">
+                    <div className="vm-res-v"><small>Velocidade média</small><b>{fmtVel(vm.velocidade)}<i>km/h</i></b><span>limite {vm.limite_kmh} km/h · <em>+{fmtVel(vm.excesso_pct)}%</em></span></div>
+                    <div><small>Trecho</small><b>{vm.trecho_nome}</b><span>{vm.rodovia || ''}</span></div>
+                    <div><small>Distância</small><b>{(vm.distancia_m / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 })} km</b><span>entre A e B</span></div>
+                    <div><small>Percurso</small><b>{fmtTempo(vm.tempo_s)}</b><span>{fmtT(vm.entrada.em)} → {fmtT(vm.saida.em)}</span></div>
+                    <button className="btn" onClick={() => { onClose(); nav(`/mapa?trecho=${vm.trecho_id}&evento=${ev.id}`); }}><Icon n="map" />Ver no mapa</button>
+                  </div>
+                  {vm.aproximado && <div className="vm-aprox-band"><b>Pareamento aproximado:</b> a placa foi lida como <span className="mono">{vm.entrada.placa}</span> na entrada e <span className="mono">{vm.saida.placa}</span> na saída (1 caractere diferente). Confira as duas fotos antes de validar.</div>}
+                  <div className="vm-pts">
+                    {[['A', 'Entrada', vm.entrada, 0], ['B', 'Saída', vm.saida, 1]].map(([k, nome, p, i]) => (
+                      <div key={k} className="vm-pt-col">
+                        <div className="vm-pt-h"><span className="vm-pt">{k}</span><b>{nome}</b><span className="muted">{p.camera_codigo} · {fmtD(p.em)} {fmtT(p.em)}{p.faixa != null && ` · faixa ${p.faixa}`}</span>
+                          <button className="btn sm" onClick={() => setCur(p.evento_id)} title="Abrir o registro LPR desta passagem">Registro #{p.evento_id}<Icon n="chevR" /></button></div>
+                        {p.imagens[0] ? <ZoomBox src={media(p.imagens[0])} alt={nome} onFull={() => setZoom(i)} /> : <span className="noimg">Sem imagem</span>}
+                        <div className="vm-pt-pl"><Plate p={p.placa} />{p.confianca != null && <span className="muted">{p.confianca}%</span>}</div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+              <div className={`dt-imgs ${imgOutra ? '' : 'one'}`}>
+                <div className="cap"><i>{lblEvento}</i>
+                  {imgEvento ? (
+                    <ZoomBox src={media(imgEvento.url)} alt={lblEvento} bbox={bboxStyle && { ...bboxStyle, borderColor: g.c }} onFull={() => setZoom(0)} />
+                  ) : <span className="noimg">Sem imagem neste evento</span>}
+                </div>
+                {imgOutra && (
+                  <div className="cap"><i>{lblOutra}</i>
+                    <ZoomBox src={media(imgOutra.url)} alt={lblOutra} onFull={() => setZoom(imgEvento ? 1 : 0)} />
+                  </div>
+                )}
+              </div>
+              )}
+                  </div>
+                  <div className="dt-col-info">
               <div className="dt-chips">
                 {vm ? <span>Câmeras <b>{vm.entrada.camera_codigo} → {vm.saida.camera_codigo}</b></span> : <span>Câmera <b>{ev.camera_codigo || '—'} · {ev.camera_nome || ''}</b></span>}
                 {ev.camera_km && <span>Local <b>{ev.camera_rodovia} km {String(ev.camera_km).replace('.', ',')}</b></span>}
@@ -171,14 +236,73 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                 <div className="vm-prova"><Icon n="avgspeed" /><span>Esta passagem foi usada como prova da infração de <b>velocidade média #{provaDe}</b>.</span>
                   <button className="btn sm" onClick={() => setCur(provaDe)}>Abrir infração<Icon n="chevR" /></button></div>
               )}
-              {ev.clipe_url && (
+              <div className="kv">
+                <div>
+                  {edit ? (
+                    <>
+                      <small>Corrigir placa</small>
+                      <div className="pl-form">
+                        <input autoFocus maxLength={8} value={edit.placa} placeholder="ABC1D23" onChange={(e) => setEdit({ ...edit, placa: e.target.value.toUpperCase(), erro: '' })} onKeyDown={(e) => { if (e.key === 'Enter') salvarPlaca(); if (e.key === 'Escape') { e.stopPropagation(); setEdit(null); } }} />
+                        <select value={edit.motivo} onChange={(e) => setEdit({ ...edit, motivo: e.target.value })}>{MOTIVOS.map((m) => <option key={m}>{m}</option>)}</select>
+                      </div>
+                      <div className="pl-row" style={{ marginTop: 6 }}><button className="btn sm pri" onClick={salvarPlaca}>Salvar</button><button className="btn sm" onClick={() => setEdit(null)}>Cancelar</button><span className="pl-err">{edit.erro}</span></div>
+                    </>
+                  ) : (
+                    <>
+                      <small>Placa{corrigida && <span className="tag-ed">corrigida</span>}</small>
+                      <div className="pl-row"><Plate p={ev.placa} lg />{ev.placa_confianca != null && !corrigida && <span className="muted" style={{ fontSize: 12 }}>{ev.placa_confianca}%</span>}
+                        {podeAlterar && <button className="btn sm" onClick={() => setEdit({ placa: ev.placa || '', motivo: MOTIVOS[0], erro: '' })}><Icon n="edit" />{ev.placa ? 'Corrigir' : 'Informar'}</button>}
+                        {ev.placa && pode('veiculo') && !embutido && <button className="btn sm" onClick={() => { onClose(); nav(`/veiculo/${ev.placa}`); }} title="Todas as passagens e infrações desta placa"><Icon n="history" />Histórico da placa</button>}</div>
+                      {corrigida && <div className="ocr">OCR: <s className="mono">{ev.placa_ocr === 'NAO_LIDA' ? 'não lida' : ev.placa_ocr}</s>{ultimaCorr && ` · por ${ultimaCorr.usuario_txt}`}</div>}
+                    </>
+                  )}
+                </div>
+                <div><small>Veículo</small><b>{ev.tipo_veiculo || '—'}</b></div>
+                <div><small>Marca</small><b>{ev.marca || '—'}</b></div>
+                <div><small>Cor</small><b>{ev.cor_veiculo || '—'}</b></div>
+                <div><small>{vm ? 'Velocidade média' : 'Velocidade'}</small><b>{vm ? `${fmtVel(vm.velocidade)} km/h` : ev.velocidade != null ? `${ev.velocidade} km/h` : '—'}</b></div>
+              </div>
+              <div className="dt-log">
+                <button className="dt-log-h" onClick={() => setShowLog(!showLog)}><Icon n="history" />Histórico de alterações<span className="cnt">{ev.log?.length || 0}</span><Icon n="down" style={{ marginLeft: 'auto', transform: showLog ? 'rotate(180deg)' : 'none' }} /></button>
+                {showLog && (
+                  <ol className="tl">
+                    {ev.log.map((l, i) => (
+                      <li key={i} className={l.usuario_txt === 'sistema' ? 'sys' : ''}>
+                        <span className="t">{fmtDT(l.criado_em)}</span><span className="u">{l.usuario_txt === 'sistema' ? 'Sistema' : l.usuario_txt}</span>
+                        <span className="a">{l.acao}</span><span className="d">{l.detalhe}{l.motivo && <i> · {l.motivo}</i>}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+                  </div>
+                </div>
+              ) : (
+                <>
+              <div className="dt-chips">
+                {vm ? <span>Câmeras <b>{vm.entrada.camera_codigo} → {vm.saida.camera_codigo}</b></span> : <span>Câmera <b>{ev.camera_codigo || '—'} · {ev.camera_nome || ''}</b></span>}
+                {ev.camera_km && <span>Local <b>{ev.camera_rodovia} km {String(ev.camera_km).replace('.', ',')}</b></span>}
+                <span>Faixa <b>{ev.faixa ?? '—'}</b></span>
+                {ev.sentido && <span>Sentido <b>{ev.sentido}</b></span>}
+                {triagemAtiva && ev.triagem && ev.triagem !== 'na' && <span>Triagem <TriBadge s={ev.triagem} /></span>}
+                {ev.lote_id && <span>Lote <b>#{ev.lote_id}</b></span>}
+                <span>Envio PRF <PrfBadge s={ev.status_prf} tri={triagemAtiva ? ev.triagem : null} /></span>
+              </div>
+              {provaDe && (
+                <div className="vm-prova"><Icon n="avgspeed" /><span>Esta passagem foi usada como prova da infração de <b>velocidade média #{provaDe}</b>.</span>
+                  <button className="btn sm" onClick={() => setCur(provaDe)}>Abrir infração<Icon n="chevR" /></button></div>
+              )}
+              {(ev.clipe_url || gerandoClipe || semClipe) && (
                 <div className="dt-midia">
                   <button className={!verVideo ? 'on' : ''} onClick={() => setVerVideo(false)}><Icon n="records" />Fotos</button>
-                  <button className={verVideo ? 'on' : ''} onClick={() => setVerVideo(true)}><Icon n="film" />Vídeo da infração</button>
+                  {ev.clipe_url ? <button className={verVideo ? 'on' : ''} onClick={() => setVerVideo(true)}><Icon n="film" />Vídeo da infração</button>
+                    : gerandoClipe ? <button disabled title="O clipe fica pronto alguns segundos depois da infração e aparece aqui sozinho"><Icon n="film" />Vídeo: gerando…</button>
+                      : <button disabled className="sem" title={semClipe}><Icon n="film" />Sem vídeo</button>}
+                  {semClipe && <span className="dt-midia-motivo">{semClipe}</span>}
                 </div>
               )}
               {ev.clipe_url && (
-                <div style={{ display: verVideo ? 'block' : 'none' }}>
+                <div className="dt-clipe-wrap" style={verVideo ? undefined : { display: 'none' }}>
                   <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} />
                 </div>
               )}
@@ -256,9 +380,11 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                   </ol>
                 )}
               </div>
+                </>
+              )}
               {!embutido && <div className="mf"><span className="sp">{verVideo && ev.clipe_url
                 ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia · Z quadro em tela cheia · M marca a infração aqui'
-                : 'Use ← → para navegar · roda do mouse amplia a foto · Z tela cheia'}{ev.status_validacao !== 'validado' && !triagemAtiva && pode('registros', 'agir') && ' · V para validar'}</span><button className="btn" onClick={onClose}>Fechar</button></div>}
+                : `${ids.length > 1 ? 'Use ← → para navegar · ' : ''}roda do mouse amplia a foto · Z tela cheia`}{ev.status_validacao !== 'validado' && !triagemAtiva && pode('registros', 'agir') && ' · V para validar'}</span><button className="btn" onClick={onClose}>Fechar</button></div>}
               {embutido && <div className="mf tri-dica"><span className="sp">{verVideo && ev.clipe_url
                 ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia · Z quadro em tela cheia · M marca a infração aqui'
                 : 'Roda do mouse amplia a foto · Z tela cheia'}</span></div>}
@@ -276,8 +402,8 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="mwrap">
-        <button className="navarrow l" disabled={!prev} onClick={() => setCur(prev)} title="Anterior (←)"><Icon n="chevL" /></button>
-        <button className="navarrow r" disabled={!next} onClick={() => setCur(next)} title="Próximo (→)"><Icon n="chevR" /></button>
+        {ids.length > 1 && <button className="navarrow l" disabled={!prev} onClick={() => setCur(prev)} title="Anterior (←)"><Icon n="chevL" /></button>}
+        {ids.length > 1 && <button className="navarrow r" disabled={!next} onClick={() => setCur(next)} title="Próximo (→)"><Icon n="chevR" /></button>}
         {corpo}
       </div>
       {zooms}

@@ -242,10 +242,17 @@ let filaBusca = Promise.resolve();
 function naFila(fn) { const p = filaBusca.then(fn, fn); filaBusca = p.catch(() => {}); return p; }
 const cpuFolgada = () => os.loadavg()[0] < os.cpus().length * 0.9;
 
+/** Sem clipe: fica no histórico do registro (a triagem mostra "sem vídeo" em vez de esperar). */
+async function semVideo(id, motivo) {
+  await q("INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?, 'sistema', 'Sem clipe de vídeo', ?)", [id, motivo]).catch(() => {});
+  const { broadcast } = await import('../ws.js');
+  broadcast('clipe', { evento_id: id, clipe_url: null, erro: motivo });
+}
+
 export async function agendarClipe(ev) {
   if (!config.clipesAtivo || !ev?.id || !ev.camera_id) return;
   const a = aneis.get(ev.camera_id);
-  if (!a) return;
+  if (!a) { await semVideo(ev.id, 'A câmera não tem vídeo (RTSP) gravando no buffer neste momento'); return; }
   const agora = Date.now();
   const pre = PRE(), pos = POS();
   const aj = Number((await one('SELECT clipe_ajuste_s FROM cameras WHERE id=?', [ev.camera_id]).catch(() => null))?.clipe_ajuste_s || 0);
@@ -273,9 +280,13 @@ export async function agendarClipe(ev) {
     if (!usar.length || ultimo.fim == null || ultimo.fim < ate) { // o pedaço do fim ainda está sendo gravado
       if (tentativas < 12) { setTimeout(fazer, 1500); return; }
       if (ultimo?.fim == null) usar = usar.slice(0, -1);
-      if (!usar.length) { console.warn(`[clipe #${ev.id}] sem vídeo no buffer para ${new Date(t).toLocaleTimeString('pt-BR')}`); return; }
+      if (!usar.length) {
+        console.warn(`[clipe #${ev.id}] sem vídeo no buffer para ${new Date(t).toLocaleTimeString('pt-BR')}`);
+        await semVideo(ev.id, `O vídeo da câmera não chegou ao servidor no horário da infração (${new Date(t).toLocaleTimeString('pt-BR')}): sinal parado ou travado`);
+        return;
+      }
     }
-    if (!espacoOk()) { console.warn(`[clipe #${ev.id}] pouco espaço em disco: clipe não gravado`); return; }
+    if (!espacoOk()) { console.warn(`[clipe #${ev.id}] pouco espaço em disco: clipe não gravado`); await semVideo(ev.id, 'Pouco espaço em disco no servidor'); return; }
     const d = new Date(t);
     const rel = `clipes/${d.getFullYear()}-${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${a.cam.codigo}_ev${ev.id}.mp4`;
     const abs = path.join(config.storageDir, rel);
@@ -338,6 +349,7 @@ export async function agendarClipe(ev) {
     } catch (e) {
       fs.rmSync(abs, { force: true });
       console.warn(`[clipe #${ev.id}] falhou: ${e.message}`);
+      await semVideo(ev.id, `Não foi possível gerar o clipe: ${String(e.message).slice(0, 200)}`);
     }
   };
   setTimeout(fazer, Math.max(500, (ate + SEG + 1) * 1000 - agora));
