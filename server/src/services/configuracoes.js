@@ -32,8 +32,21 @@ export const DEFS = [
   { grupo: 'uso', chave: 'presencaAlertaUsuarios', tipo: 'int', min: 1, max: 1000, unidade: 'usuários', nome: 'Avisar "servidor carregado" a partir de' },
   { grupo: 'uso', chave: 'redeLimiteMbps', tipo: 'int', min: 0, max: 100000, unidade: 'Mbps', nome: 'Velocidade de saída do link do servidor',
     desc: 'Usada para mostrar o % de uso da rede no topo. 0 = não mostrar.' },
+
+  { grupo: 'triagem', chave: 'triagemAtiva', tipo: 'bool', nome: 'Triagem de infrações',
+    desc: 'Ligada, toda infração passa pela mesa de triagem (fila, agentes, revisão e lotes) antes da PRF. Desligada, valida-se direto na tela Registros e o registro vai na hora para a API.',
+    aplicar: async () => (await import('./triagem.js')).regrasMudaram() },
+  { grupo: 'triagem', chave: 'triagemEtapas', tipo: 'int', min: 1, max: 2, unidade: 'etapas', nome: 'Etapas antes do envio',
+    desc: '2 = o agente valida e um revisor confere tudo antes do lote. 1 = o que o agente valida já entra no lote.', depende: 'triagemAtiva',
+    aplicar: async () => (await import('./triagem.js')).regrasMudaram() },
+  { grupo: 'triagem', chave: 'triagemPrazoDias', tipo: 'int', min: 1, max: 365, unidade: 'dias', nome: 'Prazo da infração até a notificação', depende: 'triagemAtiva' },
+  { grupo: 'triagem', chave: 'triagemAlerta1Dias', tipo: 'int', min: 0, max: 365, unidade: 'dias', nome: 'Alerta 1: registro com mais de', desc: '0 = sem este alerta.', depende: 'triagemAtiva' },
+  { grupo: 'triagem', chave: 'triagemAlerta2Dias', tipo: 'int', min: 0, max: 365, unidade: 'dias', nome: 'Alerta 2: registro com mais de', depende: 'triagemAtiva' },
+  { grupo: 'triagem', chave: 'triagemAlerta3Dias', tipo: 'int', min: 0, max: 365, unidade: 'dias', nome: 'Alerta 3: registro com mais de', depende: 'triagemAtiva' },
+  { grupo: 'triagem', chave: 'triagemLoteHora', tipo: 'int', min: 0, max: 23, unidade: 'h', nome: 'Hora da rotina da noite (fecha os lotes do dia)',
+    desc: 'Nesta hora os lotes abertos fecham e ficam liberados para a PRF. O que for aprovado depois entra no lote do dia seguinte.', depende: 'triagemAtiva' },
 ];
-export const GRUPOS = { video: 'Vídeo', registros: 'Registros e dados', uso: 'Uso do sistema' };
+export const GRUPOS = { video: 'Vídeo', registros: 'Registros e dados', uso: 'Uso do sistema', triagem: 'Triagem de infrações' };
 
 const def = (k) => DEFS.find((d) => d.chave === k);
 const ler = (d) => (d.get ? d.get() : config[d.chave]);

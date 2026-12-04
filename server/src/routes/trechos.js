@@ -1,7 +1,7 @@
 // Trechos de velocidade média: cadastro (admin) e números para o monitoramento e o mapa.
 import express from 'express';
 import { q, one } from '../db.js';
-import { requireAdmin } from '../auth.js';
+import { exige } from '../auth.js';
 import { carregarTrechos } from '../services/velocidadeMedia.js';
 
 export const trechosRouter = express.Router();
@@ -180,7 +180,7 @@ function validar(b) {
   return t;
 }
 
-trechosRouter.post('/', requireAdmin, async (req, res, next) => {
+trechosRouter.post('/', exige('velocidade_media', 'agir'), async (req, res, next) => {
   try {
     const t = validar(req.body || {});
     if (typeof t === 'string') return res.status(400).json({ erro: t });
@@ -190,7 +190,7 @@ trechosRouter.post('/', requireAdmin, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-trechosRouter.put('/:id', requireAdmin, async (req, res, next) => {
+trechosRouter.put('/:id', exige('velocidade_media', 'agir'), async (req, res, next) => {
   try {
     const t = validar(req.body || {});
     if (typeof t === 'string') return res.status(400).json({ erro: t });
@@ -200,7 +200,7 @@ trechosRouter.put('/:id', requireAdmin, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-trechosRouter.delete('/:id', requireAdmin, async (req, res, next) => {
+trechosRouter.delete('/:id', exige('velocidade_media', 'agir'), async (req, res, next) => {
   try {
     await q('DELETE FROM trechos WHERE id=?', [req.params.id]);
     await carregarTrechos(true);

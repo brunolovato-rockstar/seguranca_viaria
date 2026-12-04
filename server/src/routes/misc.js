@@ -1,7 +1,6 @@
 import express from 'express';
-import bcrypt from 'bcryptjs';
 import { q } from '../db.js';
-import { requireAdmin } from '../auth.js';
+import { exige, pode } from '../auth.js';
 import { getCaptura, setCaptura, getStatus } from '../services/cameraManager.js';
 import { config } from '../config.js';
 import { loadCatalog } from '../services/ingest.js';
@@ -20,7 +19,7 @@ miscRouter.get('/disco', async (req, res) => {
 });
 
 miscRouter.get('/captura', (req, res) => res.json({ ativa: getCaptura() }));
-miscRouter.post('/captura', async (req, res) => {
+miscRouter.post('/captura', exige('ao_vivo', 'agir'), async (req, res) => {
   await setCaptura(req.body?.ativa !== false);
   res.json({ ativa: getCaptura() });
 });
@@ -75,7 +74,7 @@ miscRouter.get('/analiticos', async (req, res) => {
 /** Liga/desliga a GRAVAÇÃO de um analítico (desligado: o evento chega, mas não vira registro).
  *  Em laboratório: liga/desliga a execução no servidor (nunca grava registro). */
 // Tirar do laboratório (passa a gerar registros) ou voltar para ele
-miscRouter.put('/analiticos/:chave/laboratorio', requireAdmin, async (req, res) => {
+miscRouter.put('/analiticos/:chave/laboratorio', exige('analiticos', 'agir'), async (req, res) => {
   const lab = req.body?.laboratorio ? 1 : 0;
   await q('UPDATE analiticos SET laboratorio=? WHERE chave=?', [lab, req.params.chave]);
   await loadCatalog(true);
@@ -83,37 +82,28 @@ miscRouter.put('/analiticos/:chave/laboratorio', requireAdmin, async (req, res) 
   res.json({ ok: true });
 });
 
-miscRouter.put('/analiticos/:chave', requireAdmin, async (req, res) => {
+miscRouter.put('/analiticos/:chave', exige('analiticos', 'agir'), async (req, res) => {
   await q('UPDATE analiticos SET ativo=? WHERE chave=?', [req.body?.ativo ? 1 : 0, req.params.chave]);
   await loadCatalog(true);
   res.json({ ok: true });
 });
 
-miscRouter.get('/usuarios', requireAdmin, async (req, res) => {
-  res.json(await q('SELECT id, usuario, nome, email, perfil, ativo, ultimo_acesso, criado_em, bloqueado_ate FROM usuarios ORDER BY usuario'));
-});
+// Usuários e perfis: routes/usuarios.js
 
-miscRouter.post('/usuarios', requireAdmin, async (req, res) => {
-  const { usuario, nome, email, perfil, senha } = req.body || {};
-  if (!usuario || !senha || String(senha).length < 6) return res.status(400).json({ erro: 'Informe usuário e senha (mín. 6 caracteres).' });
-  await q('INSERT INTO usuarios (usuario, nome, email, perfil, senha_hash) VALUES (?,?,?,?,?)',
-    [String(usuario).toLowerCase(), nome || usuario, email || null, perfil === 'admin' ? 'admin' : 'operador', await bcrypt.hash(senha, 10)]);
-  res.status(201).json({ ok: true });
-});
-
+// Log de acesso: "ver" = só o próprio; "agir" = de todos
 miscRouter.get('/log-acesso', async (req, res) => {
-  const own = req.user.perfil !== 'admin';
+  const own = !pode(req.user, 'log_acesso', 'agir');
   res.json(await q(`SELECT * FROM log_acesso ${own ? 'WHERE usuario_id=?' : ''} ORDER BY criado_em DESC LIMIT 300`, own ? [req.user.id] : []));
 });
 
-miscRouter.get('/diagnostico/brutos/:id', async (req, res) => {
+miscRouter.get('/diagnostico/brutos/:id', exige('diagnostico'), async (req, res) => {
   const [r] = await q('SELECT * FROM eventos_brutos WHERE id=?', [req.params.id]);
   if (!r) return res.status(404).json({ erro: 'Não encontrado' });
   res.json(r);
 });
 
 /** Diagnóstico: tudo o que chegou da câmera (inclusive códigos ainda não mapeados). */
-miscRouter.get('/diagnostico/brutos', async (req, res) => {
+miscRouter.get('/diagnostico/brutos', exige('diagnostico'), async (req, res) => {
   const rows = await q(`SELECT b.id, b.camera_id, c.codigo camera_codigo, b.origem, b.codigo, b.recebido_em, b.imagens, b.evento_id, b.erro,
       LEFT(b.payload, ${req.query.full ? 60000 : 1500}) payload
     FROM eventos_brutos b LEFT JOIN cameras c ON c.id=b.camera_id ORDER BY b.id DESC LIMIT ?`, [Math.min(Number(req.query.limit) || 100, 500)]);

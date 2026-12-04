@@ -42,4 +42,12 @@ export const config = {
   salvarAnpr: process.env.SALVAR_ANPR !== '0',
   satRetencaoDias: Math.max(1, Number(process.env.SAT_RETENCAO_DIAS || 7)), // veículos SAT individuais (os agregados de 5 min ficam)
   mapboxStyle: process.env.MAPBOX_STYLE || '',
+  // Triagem de infrações (docs/TRIAGEM.md). Todos ajustáveis em Triagem → Regras e motivos.
+  triagemAtiva: process.env.TRIAGEM !== '0',                                      // 0 = validação direta pela tela Registros (como antes)
+  triagemEtapas: Math.min(2, Math.max(1, Number(process.env.TRIAGEM_ETAPAS || 2))), // 2 = agente valida, revisor confere tudo
+  triagemPrazoDias: Math.max(1, Number(process.env.TRIAGEM_PRAZO_DIAS || 25)),      // da infração à notificação
+  triagemAlerta1Dias: Math.max(0, Number(process.env.TRIAGEM_ALERTA1_DIAS ?? 15)),  // 0 = sem alerta
+  triagemAlerta2Dias: Math.max(0, Number(process.env.TRIAGEM_ALERTA2_DIAS ?? 20)),
+  triagemAlerta3Dias: Math.max(0, Number(process.env.TRIAGEM_ALERTA3_DIAS ?? 23)),
+  triagemLoteHora: Math.min(23, Math.max(0, Number(process.env.TRIAGEM_LOTE_HORA ?? 23))), // rotina da noite: fecha e libera os lotes
 };

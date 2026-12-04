@@ -15,7 +15,7 @@ const ESTADO = { online: 'st-ok', conectando: 'st-warn', erro: 'st-bad', 'aguard
 const NOVA = { nome: '', url_base: 'http://localhost:63519', usuario: 'admin', senha: '', acesso: 'http_api', modo_eventos: 'attachFileProc', canal: 1, faixas: 2, finalidade: 'custom', analiticos: [], rodovia: 'BR-376', km: '', pista: '', latitude: '', longitude: '', ativo: 1 };
 
 export default function Cameras() {
-  const { user } = useApp();
+  const { pode } = useApp();
   const [list, setList] = useState([]);
   const [status, setStatus] = useState({});
   const [ans, setAns] = useState([]);
@@ -28,7 +28,7 @@ export default function Cameras() {
     bus.addEventListener('camera_status', on);
     return () => bus.removeEventListener('camera_status', on);
   }, []);
-  const admin = user.perfil === 'admin';
+  const admin = pode('cameras', 'agir');
 
   return (
     <>

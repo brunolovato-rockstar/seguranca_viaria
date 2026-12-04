@@ -1,8 +1,9 @@
 // WebSocket: empurra eventos novos e status das câmeras para o front em tempo real.
 import { WebSocketServer } from 'ws';
-import { verifyToken } from './auth.js';
+import { verifyToken, acessoDo } from './auth.js';
 import { go2rtcUpgrade } from './services/videoProxy.js';
-import { entrou, saiu, pagina } from './services/presenca.js';
+import { entrou, saiu, pagina, perfilConexao } from './services/presenca.js';
+import { paginaMudou } from './services/triagem.js';
 
 let wss = null;
 
@@ -19,12 +20,18 @@ export function attachWs(server) {
     const token = new URL(req.url, 'http://x').searchParams.get('token');
     const user = verifyToken(token);
     if (!user) { socket.close(4001, 'nao autorizado'); return; }
+    // usuário desativado cai; o nome do perfil vai para a lista de quem está online
+    acessoDo(user.id).then((a) => { if (!a?.ativo) socket.close(4001, 'nao autorizado'); else perfilConexao(socket, a.perfil_nome); }).catch(() => {});
+    socket.userId = user.id;
     entrou(socket, user, req);
     avisarPresenca();
     socket.on('message', (m) => {
-      try { const j = JSON.parse(String(m).slice(0, 500)); if (j.type === 'pagina') pagina(socket, j.path); } catch { /* ignora */ }
+      try {
+        const j = JSON.parse(String(m).slice(0, 500));
+        if (j.type === 'pagina') { pagina(socket, j.path); paginaMudou(socket, user, String(j.path || '').slice(0, 60)); }
+      } catch { /* ignora */ }
     });
-    socket.on('close', () => { saiu(socket); avisarPresenca(); });
+    socket.on('close', () => { saiu(socket); paginaMudou(socket, user, null); avisarPresenca(); });
     socket.send(JSON.stringify({ type: 'hello', ts: Date.now() }));
   });
 }
@@ -34,6 +41,13 @@ let tPresenca = null;
 function avisarPresenca() {
   if (tPresenca) return;
   tPresenca = setTimeout(() => { tPresenca = null; broadcast('presenca', {}); }, 2000);
+}
+
+/** Só para as telas abertas de um usuário (ex.: registro entregue ao agente na triagem ao vivo). */
+export function enviarPara(userId, type, payload) {
+  if (!wss) return;
+  const msg = JSON.stringify({ type, ...payload });
+  for (const c of wss.clients) if (c.readyState === 1 && c.userId === userId) c.send(msg);
 }
 
 export function broadcast(type, payload) {

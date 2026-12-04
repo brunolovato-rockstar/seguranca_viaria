@@ -13,6 +13,7 @@ export function entrou(socket, user, req) {
   conexoes.set(socket, { id: user.id, usuario: user.usuario, nome: user.nome, perfil: user.perfil, ip, desde: Date.now(), pagina: null, ultimo: Date.now() });
 }
 export function saiu(socket) { conexoes.delete(socket); }
+export function perfilConexao(socket, perfil) { const c = conexoes.get(socket); if (c) c.perfil = perfil; }
 export function pagina(socket, p) {
   const c = conexoes.get(socket);
   if (c) { c.pagina = String(p || '').slice(0, 60); c.ultimo = Date.now(); }
@@ -116,7 +117,7 @@ export async function resumo(user) {
     },
     nivel, motivos, alerta_usuarios: config.presencaAlertaUsuarios,
     // a lista com nomes e IPs só para administrador
-    lista: user?.perfil === 'admin'
+    lista: user?.admin || user?.permissoes?.usuarios
       ? [...porUsuario.values()].sort((a, b) => a.desde - b.desde).map((u) => ({ ...u, ips: [...u.ips], paginas: [...u.paginas] }))
       : undefined,
   };

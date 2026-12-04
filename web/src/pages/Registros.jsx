@@ -1,13 +1,13 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { api, media } from '../api.js';
 import { useSearchParams } from 'react-router-dom';
-import { bus } from '../App.jsx';
-import { AN_ICON, AnBadge, Head, Icon, Plate, PrfBadge, fmtDT, fmtD, fmtT, groupOf } from '../ui.jsx';
+import { bus, useApp } from '../App.jsx';
+import { AN_ICON, AnBadge, Head, Icon, Plate, PrfBadge, TRI, TriBadge, fmtDT, fmtD, fmtT, groupOf } from '../ui.jsx';
 import EventModal from '../components/EventModal.jsx';
 
 const VAZIO = { de: '', ate: '', hora_de: '', hora_ate: '', camera: '', chaves: '', placa: '', validacao: '', prf: '',
-  tipo_veiculo: '', marca: '', cor: '', faixa: '', sentido: '', vel_min: '', vel_max: '', placa_corrigida: '' };
-const EXTRAS = ['tipo_veiculo', 'marca', 'cor', 'faixa', 'sentido', 'vel_min', 'vel_max', 'prf', 'placa_corrigida'];
+  tipo_veiculo: '', marca: '', cor: '', faixa: '', sentido: '', vel_min: '', vel_max: '', placa_corrigida: '', triagem: '' };
+const EXTRAS = ['tipo_veiculo', 'marca', 'cor', 'faixa', 'sentido', 'vel_min', 'vel_max', 'prf', 'placa_corrigida', 'triagem'];
 const PRF = [['aguardando', 'Aguarda validação'], ['fila', 'Aguardando coleta'], ['enviado', 'Entregue à PRF'], ['erro', 'Erro no envio'], ['na', 'Não se aplica']];
 
 const Opc = ({ lista, todos = 'Todos' }) => <><option value="">{todos}</option>{(lista || []).map((o) => <option key={o.v} value={o.v}>{o.v} ({o.n})</option>)}</>;
@@ -87,6 +87,9 @@ export default function Registros() {
 }
 
 function Lista() {
+  const { pode, triagem } = useApp();
+  const triagemAtiva = triagem ? triagem.regras?.ativa !== false : true;
+  const podeValidar = !triagemAtiva && pode('registros', 'agir');
   const [params] = useSearchParams();
   const inicial = Object.fromEntries(Object.keys(VAZIO).map((k) => [k, params.get(k) || ''])); // filtros vindos de links (Mapa, Analíticos)
   const [f, setF] = useState(inicial);
@@ -148,7 +151,7 @@ function Lista() {
           <div className="f"><label>Câmera</label><select value={f.camera} onChange={set('camera')}><option value="">Todas</option>{cams.map((c) => <option key={c.id} value={c.id}>{c.codigo} · {c.nome}</option>)}</select></div>
           <div className="f"><label>Analítico</label><FiltroAnalitico ans={ans} value={f.chaves} onChange={(v) => { setF({ ...f, chaves: v }); setApplied({ ...applied, chaves: v }); setPage(1); }} /></div>
           <div className="f"><label>Placa</label><input value={f.placa} onChange={set('placa')} placeholder="ABC1D23" style={{ width: 120 }} /></div>
-          <div className="f"><label>Validação</label><select value={f.validacao} onChange={set('validacao')}><option value="">Todas</option><option value="aguardando">Aguardando</option><option value="validado">Validados</option></select></div>
+          <div className="f"><label>Validação</label><select value={f.validacao} onChange={set('validacao')}><option value="">Todas</option><option value="aguardando">Aguardando</option><option value="validado">Validados</option><option value="descartado">Descartados</option></select></div>
           <button type="button" className={`btn ${mais || nExtras ? 'on' : ''}`} onClick={() => setMais(!mais)}><Icon n="down" style={{ transform: mais ? 'rotate(180deg)' : 'none' }} />Mais filtros{nExtras > 0 && <span className="cnt">{nExtras}</span>}</button>
           <button className="btn pri">Filtrar</button>
           <button type="button" className="btn" onClick={() => { setF(VAZIO); setApplied(VAZIO); setPage(1); }}>Limpar</button>
@@ -160,6 +163,7 @@ function Lista() {
               <div className="f"><label>Faixa</label><select value={f.faixa} onChange={set('faixa')}><Opc lista={opc.faixa} todos="Todas" /></select></div>
               {opc.sentido?.length > 0 && <div className="f"><label>Sentido</label><select value={f.sentido} onChange={set('sentido')}><Opc lista={opc.sentido} /></select></div>}
               <div className="f"><label>Velocidade (km/h)</label><div className="rng"><input type="number" min="0" value={f.vel_min} onChange={set('vel_min')} placeholder="de" /><span>–</span><input type="number" min="0" value={f.vel_max} onChange={set('vel_max')} placeholder="até" /></div></div>
+              {triagemAtiva && <div className="f"><label>Triagem</label><select value={f.triagem} onChange={set('triagem')}><option value="">Todas</option>{Object.entries(TRI).filter(([k]) => k !== 'na').map(([k, [, n]]) => <option key={k} value={k}>{n}</option>)}</select></div>}
               <div className="f"><label>Envio PRF</label><select value={f.prf} onChange={set('prf')}><option value="">Todos</option>{PRF.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></div>
               <label className="chk"><input type="checkbox" checked={f.placa_corrigida === '1'} onChange={(e) => setF({ ...f, placa_corrigida: e.target.checked ? '1' : '' })} />Só placas corrigidas</label>
             </div>
@@ -183,9 +187,10 @@ function Lista() {
                   <td onClick={(ev) => ev.stopPropagation()}>
                     {e.status_validacao === 'validado'
                       ? <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><span className="vbig sm"><Icon n="check" /></span><div><b style={{ color: 'var(--ok)', fontSize: 12.5 }}>{e.validado_por_usuario}</b><br /><small className="muted mono">{fmtD(e.validado_em)} {fmtT(e.validado_em)}</small></div></div>
-                      : <button className="btn sm" onClick={() => validar(e.id)}><Icon n="check" />Validar</button>}
+                      : podeValidar ? <button className="btn sm" onClick={() => validar(e.id)}><Icon n="check" />Validar</button>
+                        : e.triagem && e.triagem !== 'na' ? <TriBadge s={e.triagem} title={e.descarte_motivo || (e.triagem_usuario ? `com ${e.triagem_usuario}` : undefined)} /> : <span className="muted">—</span>}
                   </td>
-                  <td><PrfBadge s={e.status_prf} /></td>
+                  <td><PrfBadge s={e.status_prf} tri={triagemAtiva ? e.triagem : null} /></td>
                   <td><button className="btn sm"><Icon n="eye" />Ver</button></td>
                 </tr>
               ))}
@@ -212,7 +217,9 @@ function LogAlteracoes() {
     <div className="panel">
       <div className="filters">
         <div className="f"><label>Tipo</label><select value={tipo} onChange={(e) => setTipo(e.target.value)}>
-          <option value="manual">Ações de usuários</option><option value="Placa corrigida">Placa corrigida</option><option value="Validado">Validado</option><option value="todas">Tudo (inclui sistema)</option>
+          <option value="manual">Ações de usuários</option><option value="Placa corrigida">Placa corrigida</option><option value="Validado">Validado (sem triagem)</option>
+          <option value="Validado (1ª etapa)">Validado (1ª etapa)</option><option value="Aprovado (2ª etapa)">Aprovado (2ª etapa)</option><option value="Descartado">Descartado</option>
+          <option value="Devolvido">Devolvido</option><option value="Reaberto">Reaberto</option><option value="todas">Tudo (inclui sistema)</option>
         </select></div>
         <span className="muted" style={{ marginLeft: 'auto', alignSelf: 'center', fontSize: 12.5 }}>{rows.length} entradas (últimas 300)</span>
       </div>
@@ -226,7 +233,7 @@ function LogAlteracoes() {
                 <td className="mono">{fmtDT(l.criado_em)}</td><td className="mono">#{l.evento_id}</td>
                 <td><AnBadge chave={l.chave} nome={l.analitico_nome} grupo={l.analitico_grupo} /></td>
                 <td className="mono">{l.usuario_txt}</td>
-                <td><span className={`badge ${l.acao === 'Placa corrigida' ? 'st-warn' : l.acao === 'Validado' ? 'st-ok' : 'st-mute'}`}>{l.acao}</span></td>
+                <td><span className={`badge ${l.acao === 'Placa corrigida' ? 'st-warn' : /^(Validado|Aprovado)/.test(l.acao) ? 'st-ok' : l.acao === 'Descartado' ? 'st-bad' : 'st-mute'}`}>{l.acao}</span></td>
                 <td style={{ whiteSpace: 'normal' }}>{l.detalhe}{l.motivo && <i className="muted"> · {l.motivo}</i>}</td>
               </tr>
             ))}

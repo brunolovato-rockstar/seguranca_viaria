@@ -1,7 +1,7 @@
 // Gravações de vídeo sob demanda: iniciar/parar no Ao Vivo, listar, baixar e excluir.
 import express from 'express';
 import { q } from '../db.js';
-import { requireAdmin } from '../auth.js';
+import { exige } from '../auth.js';
 import { loadCamera } from '../services/cameraManager.js';
 import { iniciarGravacao, pararGravacao, excluirGravacao, gravacoesAtivas, linhaGravacao } from '../services/gravacao.js';
 import { config } from '../config.js';
@@ -48,21 +48,21 @@ gravacoesRouter.get('/:id/eventos', envolve(async (req, res) => {
   res.json({ items: await attachImages(rows) });
 }));
 
-gravacoesRouter.post('/iniciar', envolve(async (req, res) => {
+gravacoesRouter.post('/iniciar', exige('ao_vivo', 'agir'), envolve(async (req, res) => {
   const cam = await loadCamera(Number(req.body?.camera_id));
   res.json(await iniciarGravacao(cam, req.user, req.body?.descricao));
 }));
 
-gravacoesRouter.post('/:id/parar', envolve(async (req, res) => {
+gravacoesRouter.post('/:id/parar', exige('ao_vivo', 'agir'), envolve(async (req, res) => {
   res.json(await pararGravacao(Number(req.params.id), req.user));
 }));
 
-gravacoesRouter.put('/:id', envolve(async (req, res) => {
+gravacoesRouter.put('/:id', exige(['ao_vivo', 'gravacoes'], 'agir'), envolve(async (req, res) => {
   await q('UPDATE gravacoes SET descricao=? WHERE id=?', [String(req.body?.descricao || '').slice(0, 300) || null, Number(req.params.id)]);
   res.json(await linhaGravacao(Number(req.params.id)));
 }));
 
-gravacoesRouter.delete('/:id', requireAdmin, envolve(async (req, res) => {
+gravacoesRouter.delete('/:id', exige('gravacoes', 'agir'), envolve(async (req, res) => {
   await excluirGravacao(Number(req.params.id));
   res.json({ ok: true });
 }));

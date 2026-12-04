@@ -7,7 +7,7 @@ import { AN_ICON, Head, Icon, groupOf } from '../ui.jsx';
 const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 export default function Analiticos() {
-  const { user } = useApp();
+  const { pode } = useApp();
   const [list, setList] = useState([]);
   const [detalhe, setDetalhe] = useState(() => new Set()); // cartões do laboratório com os detalhes abertos
   const verDetalhe = (k) => setDetalhe((d) => { const n = new Set(d); if (n.has(k)) n.delete(k); else n.add(k); return n; });
@@ -39,11 +39,11 @@ export default function Analiticos() {
                   <td className="mono">{a.hoje > 0
                     ? <Link className="hoje-lk" to={`/registros?chaves=${a.chave}&de=${hojeISO()}&ate=${hojeISO()}`} title={`Ver os registros de hoje de ${a.nome}`}>{a.hoje}<Icon n="chevR" /></Link>
                     : a.hoje}</td>
-                  <td>{user.perfil === 'admin' ? <span className={`toggle ${a.ativo ? 'on' : ''}`} onClick={() => gravar(a)} role="switch" aria-checked={!!a.ativo}><span className="sw" />{a.ativo ? 'Sim' : 'Não'}</span> : (a.ativo ? 'Sim' : 'Não')}</td>
+                  <td>{pode('analiticos', 'agir') ? <span className={`toggle ${a.ativo ? 'on' : ''}`} onClick={() => gravar(a)} role="switch" aria-checked={!!a.ativo}><span className="sw" />{a.ativo ? 'Sim' : 'Não'}</span> : (a.ativo ? 'Sim' : 'Não')}</td>
                   <td>{a.cameras}</td>
                   <td style={{ whiteSpace: 'normal' }}>{a.execucao === 'servidor' && !a.codigos.length
                     ? <span className="muted">Calculado no servidor{a.chave === 'vel_media' && <> · <Link to="/velocidade-media?aba=trechos">trechos</Link></>}
-                      {Object.keys(a.gatilho || {}).length > 0 && a.chave !== 'vel_media' && user.perfil === 'admin' && <> · <button className="an-val-mais" onClick={() => mudarLab(a, true)}>voltar ao laboratório</button></>}</span>
+                      {Object.keys(a.gatilho || {}).length > 0 && a.chave !== 'vel_media' && pode('analiticos', 'agir') && <> · <button className="an-val-mais" onClick={() => mudarLab(a, true)}>voltar ao laboratório</button></>}</span>
                     : a.codigos.map((c) => <span key={c} className="code" style={{ marginRight: 4 }}>{c}</span>)}</td>
                 </tr>
               );
@@ -69,7 +69,7 @@ export default function Analiticos() {
                   <div className="an-val-tx">
                     <div className="an-val-top">
                       <b>{a.nome}</b>
-                      {user.perfil === 'admin'
+                      {pode('analiticos', 'agir')
                         ? <span className={`toggle ${a.ativo ? 'on' : ''}`} onClick={() => gravar(a)} role="switch" aria-checked={!!a.ativo} title={a.ativo ? 'Habilitado' : 'Desabilitado'}><span className="sw" /></span>
                         : <span className={`badge ${a.ativo ? 'st-ok' : 'st-mute'}`}>{a.ativo ? 'habilitado' : 'desabilitado'}</span>}
                     </div>
@@ -89,7 +89,7 @@ export default function Analiticos() {
                         <span>{a.gatilho?.sat ? <span className="muted">{a.gatilho?.lpr ? 'Regra simples sobre o SAT e o LPR · no laboratório só conta' : 'Regra simples sobre o SAT · só estatística'}</span> : a.lab?.modelo ? 'Rodando (só teste, não grava)' : <span className="muted">Ainda não ligado</span>}</span>
                       </div>
                     )}
-                    {detalhe.has(a.chave) && user.perfil === 'admin' && a.gatilho?.lpr && (
+                    {detalhe.has(a.chave) && pode('analiticos', 'agir') && a.gatilho?.lpr && (
                       <button className="btn sm an-val-lib" onClick={() => mudarLab(a, false)}>Liberar: passar a gerar registros</button>
                     )}
                     {a.execucao === 'servidor' && <button className="an-val-mais" onClick={() => verDetalhe(a.chave)}>{detalhe.has(a.chave) ? 'menos detalhes' : 'detalhes'}</button>}

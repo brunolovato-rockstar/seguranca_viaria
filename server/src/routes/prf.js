@@ -7,9 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { q, one } from '../db.js';
 import { config } from '../config.js';
+import { conferirColeta } from '../services/triagem.js';
 
 export const prfRouter = express.Router();
-const VERSAO = '1.2';
+const VERSAO = '1.3'; // 1.3: lote (triagem) e revisado_por em cada registro; consulta de lotes
 
 export const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 
@@ -26,6 +27,7 @@ const CORES = { white: 'Branco', black: 'Preto', silver: 'Prata', gray: 'Cinza',
   brown: 'Marrom', orange: 'Laranja', purple: 'Roxo', pink: 'Rosa', gold: 'Dourado', beige: 'Bege' };
 const traduz = (mapa, v) => (v == null || v === '' ? null : mapa[String(v).trim().toLowerCase()] || v);
 const num = (v) => (v == null ? null : Number(v));
+const diaStr = (d) => { if (!d) return null; const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 
 // ---------- autenticação por token ----------
 async function exigeToken(req, res, next) {
@@ -54,11 +56,13 @@ const SELECT = `
   SELECT e.id, e.chave, a.nome AS analitico_nome, e.ocorrido_em, e.placa, e.placa_ocr, e.tipo_veiculo, e.marca, e.modelo, e.cor_veiculo,
          e.velocidade, e.faixa, e.sentido, e.dados, e.validado_em, e.prf_fila_em, e.status_prf, e.clipe, e.clipe_offset_s,
          c.codigo AS camera, c.rodovia, c.km, c.pista, c.latitude, c.longitude, c.limite_kmh,
-         u.usuario AS validado_por
+         u.usuario AS validado_por, r.usuario AS revisado_por, e.revisado_em, e.lote_id, lt.dia AS lote_dia
     FROM eventos e
     JOIN analiticos a ON a.chave = e.chave AND a.infracao = 1
     LEFT JOIN cameras c ON c.id = e.camera_id
     LEFT JOIN usuarios u ON u.id = e.validado_por
+    LEFT JOIN usuarios r ON r.id = e.revisado_por
+    LEFT JOIN lotes lt ON lt.id = e.lote_id
    WHERE e.status_validacao = 'validado' AND e.status_prf IN ('fila','enviado') AND e.prf_fila_em IS NOT NULL`;
 
 async function montar(req, rows) {
@@ -105,6 +109,9 @@ async function montar(req, rows) {
       } : null,
       validado_por: r.validado_por || null,
       validado_em: iso(r.validado_em),
+      revisado_por: r.revisado_por || null,
+      revisado_em: iso(r.revisado_em),
+      lote: r.lote_id ? { id: r.lote_id, dia: diaStr(r.lote_dia) } : null,
       liberado_em: iso(r.prf_fila_em, true),
       reenvio: !!(r.status_prf === 'fila' && r.jaEntregue),
       imagens: (porEv.get(r.id) || []).map((_, n) => `${base}/${r.id}/imagens/${n + 1}.jpg`),
@@ -121,6 +128,7 @@ async function marcarEntregues(req, rows) {
   await q(`UPDATE eventos SET status_prf='enviado' WHERE status_prf='fila' AND id IN (${novos.map(() => '?').join(',')})`, novos);
   const det = `Coletado pela API (token "${req.apiToken.nome}", IP ${req.ip})`;
   for (const id of novos) await q("INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?, 'sistema', 'Entregue à PRF', ?)", [id, det]);
+  await conferirColeta(rows.map((r) => r.lote_id)); // lote com tudo entregue vira "coletado"
 }
 
 prfRouter.get('/status', (req, res) => {
@@ -162,6 +170,27 @@ prfRouter.get('/registros', envolve(async (req, res) => {
   await marcarEntregues(req, rows);
   registrar(req, registros.length);
   res.json({ total: registros.length, proximo, ha_mais: Number(restantes.n) > 0, registros });
+}));
+
+// Lotes da triagem (um por tipo de infração e dia): a PRF pode acompanhar o que já foi liberado
+prfRouter.get('/lotes', envolve(async (req, res) => {
+  const dias = Math.min(90, Math.max(1, parseInt(req.query.dias, 10) || 7));
+  const rows = await q(`SELECT l.id, l.chave, a.nome analitico_nome, l.dia, l.status, l.fechado_em, l.coletado_em,
+      (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem='aprovado') registros,
+      (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.status_prf='enviado') coletados
+    FROM lotes l LEFT JOIN analiticos a ON a.chave=l.chave WHERE l.status<>'aberto' AND l.dia >= CURDATE() - INTERVAL ? DAY ORDER BY l.dia DESC, l.id DESC`, [dias]);
+  registrar(req, rows.length);
+  res.json({ lotes: rows.map((l) => ({ id: l.id, analitico: l.chave, analitico_nome: l.analitico_nome, dia: diaStr(l.dia), situacao: l.status,
+    liberado_em: iso(l.fechado_em), coletado_em: iso(l.coletado_em), registros: Number(l.registros), coletados: Number(l.coletados) })) });
+}));
+
+prfRouter.get('/lotes/:id(\\d+)', envolve(async (req, res) => {
+  const rows = await q(`${SELECT} AND e.lote_id = ? ORDER BY e.ocorrido_em, e.id`, [Number(req.params.id)]);
+  if (!rows.length) { registrar(req, 0, 404); return res.status(404).json({ erro: 'Lote não encontrado ou ainda não liberado.' }); }
+  const registros = await montar(req, rows);
+  await marcarEntregues(req, rows);
+  registrar(req, registros.length);
+  res.json({ id: Number(req.params.id), total: registros.length, registros });
 }));
 
 prfRouter.get('/registros/:id(\\d+)', envolve(async (req, res) => {

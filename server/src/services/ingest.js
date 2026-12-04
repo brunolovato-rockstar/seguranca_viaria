@@ -7,6 +7,7 @@ import { broadcast } from '../ws.js';
 import { avaliar, contarOcorrencia } from './laboratorio.js';
 import { tipoPt } from '../dahua/normalize.js';
 import { registrarPassagem } from './velocidadeMedia.js';
+import { entrou as entrouNaTriagem } from './triagem.js';
 
 let codeMap = new Map();
 let analiticos = new Map();
@@ -78,11 +79,12 @@ export async function ingest({ camera, origem, ev, imagens = [], raw = '' }) {
   const statusPrf = an?.infracao ? 'aguardando' : 'na';
   const r = await q(
     `INSERT INTO eventos (camera_id, chave, codigo_origem, origem, ocorrido_em, placa, placa_confianca, placa_cor, tipo_veiculo, marca, modelo,
-      cor_veiculo, velocidade, faixa, sentido, bbox, dados, status_prf)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      cor_veiculo, velocidade, faixa, sentido, bbox, dados, status_prf, triagem, triagem_desde)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,IF(?='na',NULL,NOW(3)))`,
     [camera?.id || null, chave, String(ev.codigo).slice(0, 80), origem, ev.ocorrido_em, ev.placa, ev.placa_confianca, ev.placa_cor,
       ev.tipo_veiculo, ev.marca, ev.modelo || null, ev.cor_veiculo, ev.velocidade, ev.faixa, ev.sentido,
-      ev.bbox ? JSON.stringify(ev.bbox) : null, ev.dados ? JSON.stringify(ev.dados).slice(0, 60000) : null, statusPrf],
+      ev.bbox ? JSON.stringify(ev.bbox) : null, ev.dados ? JSON.stringify(ev.dados).slice(0, 60000) : null, statusPrf,
+      an?.infracao ? 'pendente' : 'na', an?.infracao ? 'pendente' : 'na'],
   );
   const id = r.insertId;
   await q('UPDATE eventos_brutos SET evento_id=? WHERE id=?', [id, bruto.insertId]);
@@ -92,6 +94,7 @@ export async function ingest({ camera, origem, ev, imagens = [], raw = '' }) {
   ]);
   registrarPassagem({ camera, ev, imagens, eventoId: id });
   if (an?.infracao && camera?.id) import('./clipes.js').then((m) => m.agendarClipe({ id, camera_id: camera.id, ocorrido_em: ev.ocorrido_em })).catch(() => {});
+  if (an?.infracao) await entrouNaTriagem(id); // fila ao vivo ou passivo (docs/TRIAGEM.md)
   const full = await getEvento(id);
   broadcast('evento', { evento: full });
   return full;
@@ -120,8 +123,8 @@ async function pesadoNaEsquerda({ camera, ev, imagens, origem }) {
   const dados = { faixa_direita: { faixa: Number(ev.faixa), faixas, tipo, origem: 'leitura de placa (LPR)', codigo_base: String(ev.codigo).slice(0, 80) } };
   const r = await q(
     `INSERT INTO eventos (camera_id, chave, codigo_origem, origem, ocorrido_em, placa, placa_confianca, placa_cor, tipo_veiculo, marca, modelo,
-      cor_veiculo, velocidade, faixa, sentido, bbox, dados, status_prf)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'aguardando')`,
+      cor_veiculo, velocidade, faixa, sentido, bbox, dados, status_prf, triagem, triagem_desde)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'aguardando','pendente',NOW(3))`,
     [camera.id, 'faixa_direita', 'PesadoFaixaEsquerda', origem, ev.ocorrido_em, ev.placa, ev.placa_confianca, ev.placa_cor, ev.tipo_veiculo, ev.marca, ev.modelo || null,
       ev.cor_veiculo, ev.velocidade, ev.faixa, ev.sentido, ev.bbox ? JSON.stringify(ev.bbox) : null, JSON.stringify(dados)]);
   const id = r.insertId;
@@ -129,17 +132,24 @@ async function pesadoNaEsquerda({ camera, ev, imagens, origem }) {
   await q('INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?,?,?,?)', [id, 'sistema', 'Detecção recebida',
     `${camera.codigo} · ${tipo} na faixa ${ev.faixa} de ${faixas} (mais à esquerda)${ev.placa ? ' · OCR ' + ev.placa : ' · placa não lida'} · regra do servidor sobre a leitura de placa`]);
   import('./clipes.js').then((m) => m.agendarClipe({ id, camera_id: camera.id, ocorrido_em: ev.ocorrido_em })).catch(() => {});
+  await entrouNaTriagem(id);
   broadcast('evento', { evento: await getEvento(id) });
 }
 
 export const EVENT_SELECT = `
   SELECT e.*, c.codigo AS camera_codigo, c.nome AS camera_nome, c.km AS camera_km, c.rodovia AS camera_rodovia,
          a.nome AS analitico_nome, a.grupo AS analitico_grupo, a.infracao AS analitico_infracao,
-         u.usuario AS validado_por_usuario, u.nome AS validado_por_nome
+         u.usuario AS validado_por_usuario, u.nome AS validado_por_nome,
+         tu.usuario AS triagem_usuario, tu.nome AS triagem_usuario_nome, ru.usuario AS revisado_por_usuario, ru.nome AS revisado_por_nome,
+         dm.nome AS descarte_motivo, lt.status AS lote_status, lt.dia AS lote_dia
     FROM eventos e
     LEFT JOIN cameras c ON c.id=e.camera_id
     LEFT JOIN analiticos a ON a.chave=e.chave
-    LEFT JOIN usuarios u ON u.id=e.validado_por`;
+    LEFT JOIN usuarios u ON u.id=e.validado_por
+    LEFT JOIN usuarios tu ON tu.id=e.triagem_usuario_id
+    LEFT JOIN usuarios ru ON ru.id=e.revisado_por
+    LEFT JOIN descarte_motivos dm ON dm.id=e.descarte_motivo_id
+    LEFT JOIN lotes lt ON lt.id=e.lote_id`;
 
 export async function attachImages(rows) {
   if (!rows.length) return rows;

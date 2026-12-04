@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { q, one } from '../db.js';
 import { encrypt } from '../crypto.js';
-import { requireAdmin } from '../auth.js';
+import { exige } from '../auth.js';
 import { getInfo, mjpeg } from '../dahua/client.js';
 import { CameraError, clearGuard } from '../dahua/http.js';
 import { loadCamera, startCamera, stopCamera, getStatus, getSnapshot } from '../services/cameraManager.js';
@@ -58,7 +58,7 @@ async function saveAnalytics(id, list) {
 
 const novaChave = () => crypto.randomBytes(12).toString('hex');
 
-camerasRouter.post('/', requireAdmin, async (req, res, next) => { try {
+camerasRouter.post('/', exige('cameras', 'agir'), async (req, res, next) => { try {
   const o = pickBody(req.body);
   if (o.acesso === 'itscam_rest' || o.acesso === 'itscam_sat') { // a câmera envia sozinha: não precisa de URL nem senha
     o.url_base = o.url_base || '';
@@ -79,7 +79,7 @@ camerasRouter.post('/', requireAdmin, async (req, res, next) => { try {
   res.status(201).json({ id: r.insertId, codigo: o.codigo, chave_envio: o.chave_envio || null });
 } catch (e) { next(e); } });
 
-camerasRouter.put('/:id', requireAdmin, async (req, res, next) => { try {
+camerasRouter.put('/:id', exige('cameras', 'agir'), async (req, res, next) => { try {
   const o = pickBody(req.body);
   const antes = await loadCamera(req.params.id);
   if (o.acesso === 'itscam_rest' || o.acesso === 'itscam_sat') {
@@ -95,14 +95,14 @@ camerasRouter.put('/:id', requireAdmin, async (req, res, next) => { try {
   res.json({ ok: true, chave_envio: o.chave_envio || antes?.chave_envio || null });
 } catch (e) { next(e); } });
 
-camerasRouter.delete('/:id', requireAdmin, async (req, res) => {
+camerasRouter.delete('/:id', exige('cameras', 'agir'), async (req, res) => {
   stopCamera(Number(req.params.id));
   await q('DELETE FROM cameras WHERE id=?', [req.params.id]);
   res.json({ ok: true });
 });
 
 /** Testa conexão com dados do formulário (antes de salvar) ou de uma câmera salva. */
-camerasRouter.post('/testar', async (req, res) => {
+camerasRouter.post('/testar', exige('cameras', 'agir'), async (req, res) => {
   try {
     let cam;
     if (req.body.id) {

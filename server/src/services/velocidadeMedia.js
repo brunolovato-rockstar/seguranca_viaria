@@ -180,8 +180,8 @@ async function gerarInfracao(t, entrada, saida, { tempo, vel, aproximado }) {
       entrada: resumo(entrada, A, t.cam_entrada_codigo), saida: resumo(saida, B, t.cam_saida_codigo),
     },
   };
-  const r = await q(`INSERT INTO eventos (camera_id, chave, codigo_origem, origem, ocorrido_em, placa, placa_confianca, tipo_veiculo, marca, cor_veiculo, velocidade, faixa, dados, status_prf)
-                     VALUES (?, 'vel_media', 'VelocidadeMediaTrecho', 'http_api', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aguardando')`,
+  const r = await q(`INSERT INTO eventos (camera_id, chave, codigo_origem, origem, ocorrido_em, placa, placa_confianca, tipo_veiculo, marca, cor_veiculo, velocidade, faixa, dados, status_prf, triagem, triagem_desde)
+                     VALUES (?, 'vel_media', 'VelocidadeMediaTrecho', 'http_api', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aguardando', 'pendente', NOW(3))`,
     [t.cam_saida_id, saida.ocorrido_em, saida.placa, saida.placa_confianca, saida.tipo_veiculo, saida.marca, saida.cor_veiculo, Math.round(vel), saida.faixa, JSON.stringify(dados)]);
   const id = r.insertId;
   import('./clipes.js').then((m) => m.agendarClipe({ id, camera_id: t.cam_saida_id, ocorrido_em: saida.ocorrido_em })).catch(() => {});
@@ -194,6 +194,7 @@ async function gerarInfracao(t, entrada, saida, { tempo, vel, aproximado }) {
     await q('INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?,?,?,?)', [reg.id, 'sistema', 'Usada em velocidade média', `Esta passagem (${papel}) gerou a infração #${id}`]);
     await q("UPDATE eventos SET dados = JSON_SET(COALESCE(dados, '{}'), '$.prova_de', ?) WHERE id=?", [id, reg.id]);
   }
+  await (await import('./triagem.js')).entrou(id); // fila ao vivo ou passivo (docs/TRIAGEM.md)
   const { getEvento } = await import('./ingest.js');
   const full = await getEvento(id);
   broadcast('evento', { evento: full });

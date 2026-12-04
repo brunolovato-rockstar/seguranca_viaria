@@ -2,6 +2,9 @@ import express from 'express';
 import { q, one } from '../db.js';
 import { EVENT_SELECT, attachImages, getEvento } from '../services/ingest.js';
 import { broadcast } from '../ws.js';
+import { config } from '../config.js';
+import { pode } from '../auth.js';
+import { validacaoDireta, avisar } from '../services/triagem.js';
 
 export const eventosRouter = express.Router();
 
@@ -31,6 +34,7 @@ eventosRouter.get('/', async (req, res) => {
   if (f.placa) { w.push('e.placa LIKE ?'); p.push(`%${String(f.placa).toUpperCase().replace(/[^A-Z0-9]/g, '')}%`); }
   if (f.validacao) { w.push('e.status_validacao = ?'); p.push(f.validacao); }
   if (f.prf) { w.push('e.status_prf = ?'); p.push(f.prf); }
+  if (f.triagem) { const l = lista(f.triagem); w.push(`e.triagem IN (${l.map(() => '?').join(',')})`); p.push(...l); }
   if (f.tipo_veiculo) { const l = lista(f.tipo_veiculo); w.push(`e.tipo_veiculo IN (${l.map(() => '?').join(',')})`); p.push(...l); }
   if (f.marca) { w.push('e.marca = ?'); p.push(f.marca); }
   if (f.cor) { w.push('e.cor_veiculo = ?'); p.push(f.cor); }
@@ -73,9 +77,17 @@ eventosRouter.get('/:id', async (req, res) => {
   res.json(e);
 });
 
+/** Pode alterar o registro (placa, marca do vídeo)? Quem tem Registros "agir" ou quem está com ele na triagem. */
+async function podeAlterar(req, res, next) {
+  if (pode(req.user, 'registros', 'agir')) return next();
+  const e = await one('SELECT triagem_usuario_id FROM eventos WHERE id=?', [req.params.id]);
+  if (e && e.triagem_usuario_id === req.user.id) return next();
+  return res.status(403).json({ erro: 'Só quem está com o registro na triagem (ou com Registros "agir" no perfil) pode alterá-lo.' });
+}
+
 // Corrige a marca da infração no clipe de vídeo. A diferença também ajusta a câmera,
 // para os próximos clipes já saírem no ponto certo (atraso do vídeo, relógio da câmera).
-eventosRouter.post('/:id/clipe-marca', async (req, res) => {
+eventosRouter.post('/:id/clipe-marca', podeAlterar, async (req, res) => {
   const novo = Math.round(Number(req.body?.offset_s) * 10) / 10;
   if (!Number.isFinite(novo) || novo < 0 || novo > 600) return res.status(400).json({ erro: 'Posição inválida.' });
   const e = await one(`SELECT e.id, e.clipe, e.clipe_offset_s, e.camera_id, c.codigo, c.clipe_ajuste_s
@@ -99,7 +111,10 @@ eventosRouter.post('/:id/clipe-marca', async (req, res) => {
   res.json({ ...full, clipe_ajuste_camera_s: ajuste, codigo_camera: e.codigo });
 });
 
+// Validação direta (só com a triagem desligada). Com a triagem ligada, valida-se pela mesa de triagem (routes/triagem.js).
 eventosRouter.post('/:id/validar', async (req, res) => {
+  if (config.triagemAtiva) return res.status(409).json({ erro: 'A triagem está ligada: valide pela Triagem ao vivo, Passivo ou Revisão.' });
+  if (!pode(req.user, 'registros', 'agir')) return res.status(403).json({ erro: 'Seu perfil não pode validar registros.' });
   const e = await one('SELECT id, status_validacao, status_prf FROM eventos WHERE id=?', [req.params.id]);
   if (!e) return res.status(404).json({ erro: 'Registro não encontrado' });
   if (e.status_validacao === 'validado') return res.status(409).json({ erro: 'Registro já validado.' });
@@ -110,12 +125,14 @@ eventosRouter.post('/:id/validar', async (req, res) => {
     await q("UPDATE eventos SET status_prf='fila', prf_fila_em=NOW(3) WHERE id=?", [e.id]);
     await q("INSERT INTO evento_log (evento_id, usuario_txt, acao) VALUES (?, 'sistema', 'Disponível para a PRF (API)')", [e.id]);
   }
+  await validacaoDireta(e.id, req.user);
+  avisar();
   const full = await getEvento(e.id, { withLog: true });
   broadcast('evento_atualizado', { evento: full });
   res.json(full);
 });
 
-eventosRouter.post('/:id/placa', async (req, res) => {
+eventosRouter.post('/:id/placa', podeAlterar, async (req, res) => {
   const placa = String(req.body?.placa || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const motivo = String(req.body?.motivo || 'Leitura OCR incorreta').slice(0, 120);
   if (!PLACA_RX.test(placa)) return res.status(400).json({ erro: 'Formato inválido. Use ABC1D23 ou ABC1234.' });

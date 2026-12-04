@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import { exec, spawn } from 'node:child_process';
 import { pool, q } from '../db.js';
-import { requireAdmin } from '../auth.js';
+import { exige } from '../auth.js';
 import { lerLogs, arquivoHoje } from '../services/logbuf.js';
 import { getStatus, reconectar, getCaptura } from '../services/cameraManager.js';
 import { config } from '../config.js';
@@ -14,7 +14,9 @@ import { serieTelemetria } from '../services/telemetria.js';
 import { GRUPOS, listarConfiguracoes, alterarConfiguracao, restaurarConfiguracao } from '../services/configuracoes.js';
 
 export const sistemaRouter = express.Router();
-sistemaRouter.use(requireAdmin);
+// Permissões por tela (docs/TRIAGEM.md, "Perfis e menu"): Diagnóstico "agir", Telemetria, Configurações
+const diag = exige('diagnostico', 'agir');
+const cfg = exige('configuracoes', 'agir');
 
 const inicio = Date.now();
 const VPN_RESTART = process.env.VPN_RESTART_CMD || '';
@@ -47,7 +49,7 @@ function testarRede(url) {
   });
 }
 
-sistemaRouter.get('/status', async (req, res) => {
+sistemaRouter.get('/status', diag, async (req, res) => {
   const t0 = Date.now();
   let banco;
   try { await pool.query('SELECT 1'); banco = { ok: true, ms: Date.now() - t0 }; } catch (e) { banco = { ok: false, erro: e.message }; }
@@ -75,7 +77,7 @@ sistemaRouter.get('/status', async (req, res) => {
 });
 
 // Telemetria (tela Sistema → Telemetria)
-sistemaRouter.get('/telemetria', async (req, res) => {
+sistemaRouter.get('/telemetria', exige('telemetria'), async (req, res) => {
   try {
     const ate = req.query.ate ? new Date(req.query.ate) : new Date();
     const de = req.query.de ? new Date(req.query.de) : new Date(ate.getTime() - 24 * 3600000);
@@ -88,42 +90,42 @@ sistemaRouter.get('/telemetria', async (req, res) => {
 const resp = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (e) { res.status(e.status || 500).json({ erro: e.message }); }
 };
-sistemaRouter.get('/configuracoes', resp(async (req, res) => res.json({ grupos: GRUPOS, itens: await listarConfiguracoes() })));
-sistemaRouter.put('/configuracoes/:chave', resp(async (req, res) => {
+sistemaRouter.get('/configuracoes', cfg, resp(async (req, res) => res.json({ grupos: GRUPOS, itens: await listarConfiguracoes() })));
+sistemaRouter.put('/configuracoes/:chave', cfg, resp(async (req, res) => {
   await alterarConfiguracao(req.params.chave, req.body?.valor, req.user);
   res.json({ grupos: GRUPOS, itens: await listarConfiguracoes() });
 }));
-sistemaRouter.delete('/configuracoes/:chave', resp(async (req, res) => {
+sistemaRouter.delete('/configuracoes/:chave', cfg, resp(async (req, res) => {
   await restaurarConfiguracao(req.params.chave, req.user);
   res.json({ grupos: GRUPOS, itens: await listarConfiguracoes() });
 }));
 
-sistemaRouter.get('/logs', (req, res) => {
+sistemaRouter.get('/logs', diag, (req, res) => {
   res.json(lerLogs({ desde: Number(req.query.desde) || 0, limite: Math.min(Number(req.query.limite) || 500, 3000), nivel: req.query.nivel || '' }));
 });
 
-sistemaRouter.get('/logs/download', (req, res) => {
+sistemaRouter.get('/logs/download', diag, (req, res) => {
   const f = arquivoHoje();
   res.setHeader('Content-Disposition', `attachment; filename="${f.split(/[\\/]/).pop()}"`);
   if (fs.existsSync(f)) return res.type('text/plain').send(fs.readFileSync(f));
   res.type('text/plain').send(lerLogs({ limite: 3000 }).itens.map((x) => `${new Date(x.ts).toISOString()} ${x.nivel} ${x.msg}`).join('\n'));
 });
 
-sistemaRouter.post('/acoes/reconectar', async (req, res) => {
+sistemaRouter.post('/acoes/reconectar', diag, async (req, res) => {
   const id = req.body?.camera_id ? Number(req.body.camera_id) : null;
   console.warn(`[ação] ${quem(req)}: reconectar ${id ? `câmera #${id}` : 'todas as câmeras'}`);
   await reconectar(id);
   res.json({ ok: true });
 });
 
-sistemaRouter.post('/acoes/testar-rede', async (req, res) => {
+sistemaRouter.post('/acoes/testar-rede', diag, async (req, res) => {
   const cams = await q('SELECT codigo, url_base FROM cameras WHERE ativo=1');
   const r = await Promise.all(cams.map(async (c) => ({ codigo: c.codigo, ...(await testarRede(c.url_base)) })));
   for (const x of r) console.log(`[rede] ${x.codigo} ${x.host}: ${x.ok ? `ok em ${x.ms} ms` : `FALHOU (${x.erro})`}`);
   res.json(r);
 });
 
-sistemaRouter.post('/acoes/vpn', async (req, res) => {
+sistemaRouter.post('/acoes/vpn', diag, async (req, res) => {
   if (!VPN_RESTART) return res.status(400).json({ erro: 'Comando da VPN não configurado (VPN_RESTART_CMD no server/.env).' });
   console.warn(`[ação] ${quem(req)}: reiniciar VPN → ${VPN_RESTART}`);
   const r = await rodar(VPN_RESTART);
@@ -133,7 +135,7 @@ sistemaRouter.post('/acoes/vpn', async (req, res) => {
   res.json(r);
 });
 
-sistemaRouter.post('/acoes/reiniciar-servidor', (req, res) => {
+sistemaRouter.post('/acoes/reiniciar-servidor', diag, (req, res) => {
   if (SERVER_RESTART) {
     console.warn(`[ação] ${quem(req)}: reiniciar servidor → ${SERVER_RESTART}`);
     res.json({ ok: true, modo: 'comando' });

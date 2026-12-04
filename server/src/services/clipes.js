@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import { config } from '../config.js';
 import { q, one } from '../db.js';
 import { registerStream } from './go2rtc.js';
@@ -166,7 +167,10 @@ function duracao(arq) {
 const MW = 112, MH = 64, MFPS = 10;
 function cinza(args) {
   return new Promise((ok, falha) => {
-    const p = spawn(config.ffmpegPath, ['-v', 'error', ...args, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    // prioridade mínima: o vídeo ao vivo e o buffer vêm antes da busca da foto
+    const cmd = [config.ffmpegPath, '-v', 'error', ...args, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'];
+    const p = process.platform === 'win32' ? spawn(cmd[0], cmd.slice(1), { stdio: ['ignore', 'pipe', 'pipe'] })
+      : spawn('nice', ['-n', '19', ...cmd], { stdio: ['ignore', 'pipe', 'pipe'] });
     const partes = [];
     let err = '';
     p.stdout.on('data', (d) => partes.push(d));
@@ -186,7 +190,7 @@ export async function acharFoto(pedacosLista, imgAbs) {
   fs.writeFileSync(lista, pedacosLista.map((s) => `file '${s.arq.replace(/'/g, "'\\''")}'`).join('\n'));
   let frames;
   try {
-    frames = await cinza(['-threads', '2', '-f', 'concat', '-safe', '0', '-i', lista, '-an', '-vf', `fps=${MFPS},scale=${MW}:${MH}:flags=area`]);
+    frames = await cinza(['-threads', '1', '-f', 'concat', '-safe', '0', '-i', lista, '-an', '-vf', `fps=${MFPS},scale=${MW}:${MH}:flags=area`]);
   } finally { fs.rmSync(lista, { force: true }); }
   const N = MW * MH, n = Math.floor(frames.length / N);
   if (n < 5) return null;
@@ -233,7 +237,11 @@ export async function acharFoto(pedacosLista, imgAbs) {
  * O vídeo chega ao servidor com atraso (câmera → túnel → go2rtc). O ponto exato é achado comparando a foto
  * da infração com os quadros do vídeo; o atraso medido fica guardado na câmera (clipe_ajuste_s) e centra os próximos.
  */
-const FOLGA = 10; // segundos a mais, de cada lado, para procurar a foto no vídeo
+// Busca da foto: uma por vez, e só com o servidor folgado (decodificar 4K pesa num servidor de 2 núcleos)
+let filaBusca = Promise.resolve();
+function naFila(fn) { const p = filaBusca.then(fn, fn); filaBusca = p.catch(() => {}); return p; }
+const cpuFolgada = () => os.loadavg()[0] < os.cpus().length * 0.9;
+
 export async function agendarClipe(ev) {
   if (!config.clipesAtivo || !ev?.id || !ev.camera_id) return;
   const a = aneis.get(ev.camera_id);
@@ -253,6 +261,8 @@ export async function agendarClipe(ev) {
   } else if (agora - t > 10000) ref = `câmera (o evento chegou ${Math.round((agora - t) / 1000)} s depois)`;
   const tS = t / 1000;
   const centro = tS + aj;                // onde o vídeo daquele instante deve estar no buffer (horário do servidor)
+  // folga para procurar a foto: larga até aprender o atraso da câmera, curta depois
+  const FOLGA = aj ? 3 : 8;
   const de = centro - pre - FOLGA, ate = centro + pos + FOLGA;
   let tentativas = 0;
   const fazer = async () => {
@@ -283,8 +293,19 @@ export async function agendarClipe(ev) {
       const img = await one(`SELECT caminho FROM evento_imagens WHERE evento_id=?
                                ORDER BY FIELD(tipo,'evento','composta') DESC, id LIMIT 1`, [ev.id]).catch(() => null);
       let achou = null;
-      if (img) achou = await acharFoto(usar, path.join(config.storageDir, img.caminho)).catch((e) => { console.warn(`[clipe #${ev.id}] busca da foto: ${e.message}`); return null; });
+      let pulou = false;
+      if (img) {
+        // só a parte do vídeo perto do horário esperado (menos quadros para decodificar)
+        const perto = usar.filter((s) => s.ini < centro + pos + FOLGA && (s.ini + s.dur + s.buraco) > centro - pre - FOLGA);
+        if (!perto.length) { /* nada perto do horário */ } else if (!cpuFolgada()) pulou = true;
+        else {
+          achou = await naFila(() => acharFoto(perto, path.join(config.storageDir, img.caminho)))
+            .catch((e) => { console.warn(`[clipe #${ev.id}] busca da foto: ${e.message}`); return null; });
+          if (achou) achou.t += perto[0].c; // linha do tempo de "usar"
+        }
+      }
       if (achou) { b = achou.t; como = `pela foto (semelhança ${Math.round(achou.nota * 100)}%)`; }
+      else if (pulou) como = 'pelo horário (servidor ocupado: busca da foto pulada)';
       else {
         const k = usar.find((s) => centro >= s.ini && centro < s.ini + s.dur + s.buraco) || usar[Math.floor(usar.length / 2)];
         b = k.c + Math.min(k.dur, Math.max(0, centro - k.ini));

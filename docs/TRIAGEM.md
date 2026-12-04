@@ -1,0 +1,370 @@
+# Triagem de infrações e perfis de acesso
+
+Regras de funcionamento da mesa de triagem e dos perfis de acesso do sistema Segurança Viária. Use este arquivo para:
+
+- consultar como o sistema se comporta hoje;
+- saber onde mexer quando uma regra mudar;
+- gerar documentação para a PRF.
+
+Conceito validado em 04/12/2026 (doc "Triagem de infrações — conceito").
+
+| Decisão | Valor atual | Onde muda |
+| --- | --- | --- |
+| Quem tria | Agente da PRF | Perfis (tela Usuários e perfis) |
+| Etapas antes do envio | 2: o agente valida e o revisor confere tudo, com filtro por tipo de infração | Triagem → Regras e motivos |
+| Agentes ao vivo | Sem limite: quem se loga e fica Disponível entra na distribuição | — |
+| Tempo limite de análise | Nenhum. O sistema só controla o status do agente e o do registro | — |
+| Prazo da infração até a notificação | 25 dias, com alertas aos 15, 20 e 23 dias | Triagem → Regras e motivos |
+| Motivos de descarte | Lista pré-cadastrada; a definitiva será levantada com a PRF | Triagem → Regras e motivos |
+| Lotes | Diário, por tipo de infração; a rotina da noite (23h) fecha e libera | Triagem → Regras e motivos |
+
+---
+
+## 1. Fluxo
+
+```mermaid
+flowchart LR
+  A[Infração detectada] --> B{Agente ativo<br/>ao vivo?}
+  B -- sim --> F[Fila ao vivo]
+  B -- não --> P[Passivo]
+  F --> AN[Em análise<br/>1 por agente]
+  P --> AP[Em análise<br/>pelo passivo]
+  AN & AP -->|Validar| V[Validado<br/>1ª etapa]
+  AN & AP -->|Descartar + motivo| D[Descartado]
+  AN -->|Devolver| F
+  AP -->|Pular| P
+  V --> R[Em revisão<br/>2ª etapa]
+  R -->|Aprovar| OK[Aprovado → lote do dia]
+  R -->|Descartar + motivo| D
+  R -->|Devolver à 1ª etapa| F
+  OK --> L[Lote fecha na rotina da noite] --> PRF[PRF coleta pela API]
+  D -->|Reabrir · supervisor| P
+```
+
+Só infrações (analítico com `infracao = 1`) passam pela triagem. A leitura de placa (ANPR) fica com estado `na` e não entra na triagem.
+
+## 2. Estados do registro
+
+A coluna `eventos.triagem` guarda o estado. Um registro tem um estado de cada vez.
+
+| Estado | Nome na tela | O que significa | Quem está com ele |
+| --- | --- | --- | --- |
+| `na` | Não se aplica | Não é infração (ANPR etc.) | — |
+| `pendente` | Passivo | Chegou sem agente ativo, foi devolvido sem ninguém para receber, ou foi reaberto | ninguém |
+| `fila` | Na fila | Espera o próximo agente livre (triagem ao vivo) | ninguém |
+| `analise` | Em análise | Com um agente, na 1ª etapa. `triagem_origem` = `aovivo` ou `passivo` | `triagem_usuario_id` |
+| `validado` | Aguarda revisão | 1ª etapa feita (`validado_por`) | ninguém |
+| `revisao` | Em revisão | Com um revisor, na 2ª etapa | `triagem_usuario_id` |
+| `aprovado` | Aprovado | Pronto para a PRF: entra no lote aberto do dia (`lote_id`) | — |
+| `descartado` | Descartado | Tem motivo (`descarte_motivo_id`) e não vai para a PRF | — |
+
+Campos de apoio em `eventos`:
+
+| Campo | Uso |
+| --- | --- |
+| `triagem_desde` | Entrada no estado atual; dá o tempo em cada etapa |
+| `triagem_evitar_id` | Quem devolveu por último: essa pessoa não recebe o registro de novo |
+| `devolucoes` | Quantas vezes o registro voltou à fila |
+| `revisado_por`, `revisado_em` | 2ª etapa |
+| `descarte_motivo_id`, `descarte_obs` | Motivo e observação do descarte |
+| `lote_id` | Lote de envio |
+
+`status_validacao` e `status_prf` continuam existindo para o resto do sistema:
+
+- `aprovado` deixa `status_validacao = 'validado'`.
+- `descartado` deixa `status_validacao = 'descartado'` e `status_prf = 'na'`.
+- `status_prf` só vira `fila` (disponível para a API) quando o lote fecha.
+
+## 3. Transições
+
+Toda mudança passa por uma função só, `mudar()` em `server/src/services/triagem.js`. Ela:
+
+- muda um registro de cada vez, porque o servidor é um processo só, o que garante que duas pessoas nunca peguem o mesmo registro;
+- confere o estado atual e se o registro está com a pessoa;
+- grava uma linha em `evento_log` com quem, quando, `estado_de` → `estado_para`, motivo e `duracao_s` (tempo no estado anterior).
+
+| De | Para | Ação (`evento_log.acao`) | Quem | Regra |
+| --- | --- | --- | --- | --- |
+| `pendente` | `fila` | Entrou na fila de triagem | sistema | Infração nova com pelo menos um agente ativo |
+| `fila` | `pendente` | Foi para o passivo | sistema | Nenhum agente ativo (todos saíram ou estão em pausa) |
+| `fila` | `analise` | Em análise | sistema | Entregue ao agente livre há mais tempo; o registro mais antigo sai primeiro |
+| `pendente` | `analise` | Em análise | agente | Passivo: escolheu na lista ou pediu o próximo |
+| `analise` | `validado` | Validado (1ª etapa) | agente | Com 2 etapas |
+| `analise` | `aprovado` | Validado e aprovado | agente | Com 1 etapa |
+| `analise` | `fila` ou `pendente` | Devolvido | agente | Vai para outro agente (`triagem_evitar_id`); para o passivo se não houver agente ativo |
+| `analise` | `pendente` | Pulado | agente | Passivo: deixa lá e abre o próximo |
+| `analise` | `descartado` | Descartado | agente | Motivo obrigatório |
+| `validado` | `revisao` | Em revisão | revisor | Não pode ser quem validou na 1ª etapa |
+| `revisao` | `aprovado` | Aprovado (2ª etapa) | revisor | Entra no lote do dia |
+| `revisao` | `descartado` | Descartado | revisor | Motivo obrigatório |
+| `revisao` | `fila` ou `pendente` | Devolvido à 1ª etapa | revisor | Apaga a validação; o agente que validou não recebe de novo |
+| `analise` / `revisao` | volta ao estado anterior | Solto | sistema ou usuário | A pessoa fechou o registro ou saiu da tela (ver 4.3) |
+| `descartado` | `pendente` | Reaberto | supervisor | Item "Reabrir descartados" no perfil |
+
+Quando o lote fecha, o registro não muda de estado: ganha `status_prf = 'fila'` e a linha "Disponível para a PRF (API)" na trilha.
+
+## 4. Fila e agentes ao vivo
+
+### 4.1 Regras da distribuição
+
+- **Agente ao vivo** é quem está com a tela Triagem ao vivo aberta e escolheu **Disponível** ou **Pausa**.
+- **Agente ativo** está Disponível ou tem um registro em análise ao vivo.
+- **Um registro por vez.** A próxima infração só chega quando o agente decide a atual.
+- **Ordem da fila:** a infração mais antiga primeiro (`ocorrido_em`). Como o prazo conta a partir da infração, o mais antigo é também o mais perto do prazo.
+- **Quem recebe:** o agente livre há mais tempo.
+- **Sem limite de agentes.** Sem tempo limite de análise.
+- **Sem agente ativo, não há fila:** a infração nova vai para o passivo. Quando o último agente ativo sai ou pausa, o que estava na fila também vai para o passivo.
+- **O passivo não volta para a fila ao vivo.** Ele é triado na tela Passivo.
+
+### 4.2 Status do agente (Painel da triagem)
+
+| Status | Quando |
+| --- | --- |
+| Disponível | Na tela ao vivo, modo Disponível, sem registro |
+| Em análise | Com um registro na 1ª etapa (ao vivo ou passivo) |
+| Em revisão | Com um registro na 2ª etapa |
+| Pausa | Na tela ao vivo, modo Pausa |
+| No passivo / revisão | Com a tela Passivo ou Revisão aberta, sem registro |
+| Offline | Sem nenhuma tela de triagem aberta |
+
+### 4.3 Tela fechada e servidor reiniciado
+
+- A presença vem do WebSocket: cada tela avisa a página aberta.
+- Se a pessoa sai da tela, o registro que estava com ela volta depois de **20 s**. A folga existe para recarregar a página.
+  - 1ª etapa ao vivo: volta para a fila, ou para o passivo se não houver agente ativo.
+  - Passivo: volta para o passivo.
+  - Revisão: volta para "aguarda revisão".
+- O agente que fechou a tela sai da distribuição e precisa clicar em Disponível de novo.
+- Depois de reiniciar, o servidor espera **45 s** para as telas reconectarem; a tela ao vivo reenvia o modo sozinha.
+- Uma verificação a cada 60 s solta o que tiver ficado preso.
+
+## 5. Passivo e revisão
+
+- Lista ordenada pelo prazo, com filtros por tipo, câmera, prazo (alerta 1, 2, 3 e vencidos), período e placa.
+- **Próximo, próximo:** depois de cada decisão, abre sozinho o próximo dos mesmos filtros.
+- **Passivo:**
+  - Validar, Descartar ou Pular.
+  - Descarte em grupo: só registros pendentes, com o mesmo motivo; o que já estiver com alguém é ignorado.
+- **Revisão:**
+  - Aprovar, Descartar ou Devolver à 1ª etapa.
+  - Chips por tipo de infração para revisar um tipo de cada vez.
+  - O que a pessoa validou aparece apagado e não pode ser revisado por ela.
+- **Etapa única:** com 1 etapa configurada, a tela Revisão some do menu. O que estava "aguarda revisão" é aprovado na hora, com a validação da 1ª etapa.
+
+## 6. Descarte
+
+- Todo descarte exige um motivo ativo de `descarte_motivos`. O motivo pode exigir observação escrita (`exige_texto`).
+- Motivos que já vêm com o sistema (`db-init`):
+
+| Motivo | Grupo | Erro do analítico |
+| --- | --- | --- |
+| Leitura de placa | imagem | não |
+| Imagem incompatível | imagem | não |
+| Vídeo não conclusivo | vídeo | não |
+| Infração não confirmada | analítico | **sim** |
+| Veículo oficial ou de emergência | regra | não |
+| Duplicado (mesmo veículo e infração) | sistema | não |
+| Imagem com falha (escura, borrada, corte) | câmera | não |
+| Outro | outros | não (exige observação) |
+
+- `erro_analitico = 1` conta na coluna **Erro do analítico** do Painel: é a taxa de acerto de cada modelo.
+- Motivo em uso não é excluído: desative.
+- Descartado não vai para a PRF.
+- O clipe de vídeo segue a retenção de não validados (`clipesRetencaoDias`).
+- O supervisor reabre: o registro volta para o passivo, e a validação e o motivo anteriores ficam só na trilha.
+
+## 7. Lotes de envio à PRF
+
+```mermaid
+stateDiagram-v2
+  [*] --> aberto: primeiro aprovado do tipo no dia
+  aberto --> liberado: rotina da noite (hora configurada) ou "Fechar agora"
+  liberado --> coletado: PRF coletou todos os registros do lote
+```
+
+- **Um lote aberto por tipo de infração e por dia.** O registro aprovado entra no lote aberto do seu tipo no "dia do lote".
+- **Dia do lote:** a partir da hora da rotina (padrão 23h), o que for aprovado já conta para o dia seguinte.
+- **Rotina da noite:** roda a cada minuto e fecha todo lote aberto de um dia que já passou.
+  - Se o servidor estiver desligado na hora, fecha quando voltar.
+- **Fechar:** o lote fica `liberado`; os registros ganham `status_prf = 'fila'` e `prf_fila_em = agora`, e a API passa a entregá-los.
+- **Coletado:** quando todos os registros do lote foram entregues (`status_prf = 'enviado'`).
+- **Placa corrigida depois do envio** volta para a fila da API como reenvio, como antes. O lote continua `coletado`.
+
+### API da PRF (versão 1.3)
+
+- Cada registro de `/api/prf/v1/registros` ganha:
+  - `lote: { id, dia }`
+  - `revisado_por` e `revisado_em`
+- Novas rotas:
+  - `GET /api/prf/v1/lotes?dias=7`: lotes liberados e coletados, com quantidades.
+  - `GET /api/prf/v1/lotes/:id`: os registros do lote. Coletar por aqui também marca os registros como entregues.
+- Quem coleta registro a registro (`/registros?desde=`) não precisa mudar nada.
+- O dicionário em PDF (`docs/Dicionario_Integracao_PRF_v1.2.pdf`) ainda está na 1.2: gerar a 1.3 com `docs/gerar_dicionario_prf.py` quando for enviar à PRF.
+
+## 8. Prazo e alertas
+
+- **Idade** = dias completos desde `ocorrido_em`.
+- **Prazo** = `triagemPrazoDias` (25).
+- **Níveis:**
+
+| Nível | Quando |
+| --- | --- |
+| `ok` | Abaixo do alerta 1 |
+| `a1` | Passou de 15 dias |
+| `a2` | Passou de 20 dias |
+| `a3` | Passou de 23 dias |
+| `vencido` | Idade ≥ prazo |
+
+- Alerta com valor 0 fica desligado.
+- **Onde aparece:**
+  - barra da fila (topo das telas de triagem);
+  - chip "faltam N dias" em cada registro;
+  - contador do menu Passivo fica vermelho com registros em `a3` ou vencidos;
+  - Painel → "Perto do prazo".
+- Só contam registros ainda abertos: `fila`, `analise`, `pendente`, `validado` e `revisao`.
+
+## 9. Trilha e métricas
+
+Toda transição grava em `evento_log`:
+
+| Coluna | Conteúdo |
+| --- | --- |
+| `usuario_id` / `usuario_txt` | Quem fez |
+| `criado_em` | Quando |
+| `acao` | Nome da ação |
+| `estado_de` / `estado_para` | De → para |
+| `motivo` | Nome do motivo de descarte |
+| `detalhe` | Observação ou contexto |
+| `duracao_s` | Tempo no estado anterior |
+
+As métricas do Painel saem só da trilha, sem cronômetro à parte:
+
+| Métrica | Como |
+| --- | --- |
+| Espera na fila ao vivo | média de `duracao_s` em `fila → analise` |
+| Espera no passivo | média de `duracao_s` em `pendente → analise` |
+| Tempo de análise (1ª etapa) | média de `duracao_s` em `analise → validado/aprovado/descartado` |
+| Tempo de revisão | média de `duracao_s` em `revisao → aprovado/descartado` |
+| Espera pela revisão | média de `duracao_s` em `validado → revisao` |
+| Produção por agente | contagem das decisões por `usuario_id` |
+| Acerto por analítico | validados × descartados por tipo; erro do analítico = descartes com motivo `erro_analitico` |
+| Triados por hora | decisões de hoje por hora |
+
+Com "Painel da triagem" no nível **ver**, a pessoa vê só os próprios números; no nível **agir**, vê a equipe toda.
+
+## 10. Perfis e menu
+
+- O perfil decide quais telas aparecem no menu e o que a pessoa pode fazer em cada uma.
+- A mesma regra vale no servidor: sem o item no perfil, a API responde **403**.
+- Os itens ficam em `server/src/permissoes.js` (`ITENS`).
+- Cada item tem até dois níveis:
+  - **ver**: abre a tela, só consulta;
+  - **agir**: faz as ações da tela.
+- O que cada nível libera está na própria matriz (Usuários e perfis → Perfis e menu).
+
+Perfis que vêm com o sistema (`PERFIS_PADRAO`, criados pelo `db-init` só se não existirem; depois disso, edite na tela). Na matriz, ● = agir, ○ = ver e — = não aparece.
+
+| Tela | Administrador | Supervisor de triagem | Agente | Revisor | Operador | Técnico |
+| --- | --- | --- | --- | --- | --- | --- |
+| Dashboard, Mapa, Velocidade Média, Tráfego | ● | ○ | ○ | ○ | ○ | ○ |
+| Vídeo Ao Vivo | ● | ○ | ○ | ○ | ● | ● |
+| Gravações | ● | ○ | ○ | ○ | ○ | ○ |
+| Registros | ● | ● | ○ | ○ | ○ | — |
+| Consulta de placa | ● | ○ | ○ | ○ | ○ | — |
+| Painel da triagem | ● | ● equipe | ○ o seu | ○ o seu | — | — |
+| Triagem ao vivo | ● | ● | ● | — | — | — |
+| Revisão | ● | ● | — | ● | — | — |
+| Passivo | ● | ● | ● | ● | — | — |
+| Lotes | ● | ● | — | ○ | — | — |
+| Reabrir descartados (ação) | ● | ● | — | — | — | — |
+| Regras e motivos | ● | ● | — | — | — | — |
+| Câmeras, Analíticos de IA | ● | ○ | — | — | ○ | ● |
+| Diagnóstico | ● | ○ | — | — | ○ | ● |
+| Telemetria | ● | ○ | — | — | ○ | ○ |
+| Log de acesso | ● todos | ● todos | ○ o seu | ○ o seu | ○ o seu | ○ o seu |
+| Usuários e perfis | ● | ● | — | — | — | — |
+| Integração PRF, Configurações | ● | — | — | — | — | — |
+
+**Regras dos perfis:**
+
+- **Administrador** (`perfis.admin = 1`) tem tudo e é o único que cria, edita e exclui perfis.
+- **Quem não é administrador** só dá a alguém um perfil que não passe do seu (`contem()`). Também não edita quem tem mais acesso que ele. É assim que o supervisor monta a própria equipe.
+- Ninguém troca o próprio perfil nem desativa o próprio usuário.
+- **Mudança de perfil** vale na hora no servidor, sem novo login. O menu da pessoa se ajusta em até 1 min.
+- **Usuário desativado** perde o acesso na próxima requisição: a API responde 401 e a tela volta para o login.
+- **Agente e revisor:** a mesma pessoa pode ter os dois, mas não revisa o que ela mesma validou.
+- **Bancos antigos:** o `db-init` liga os usuários aos perfis; `admin` vira Administrador e `operador` vira Operador. A coluna `usuarios.perfil` (admin/operador) é legado e acompanha o perfil.
+
+## 11. Configurações
+
+Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Sistema → Configurações. O padrão vem do `server/.env`.
+
+| Chave (tela) | `.env` | Padrão | Efeito |
+| --- | --- | --- | --- |
+| `triagemAtiva` | `TRIAGEM=0` desliga | ligada | Desligada, a validação é direta pela tela Registros, como antes da triagem, e o registro vai na hora para a API. Ao desligar, quem estava em análise é solto e a fila vai para o passivo. |
+| `triagemEtapas` | `TRIAGEM_ETAPAS` | 2 | 1 = o que o agente valida já é aprovado |
+| `triagemPrazoDias` | `TRIAGEM_PRAZO_DIAS` | 25 | Prazo da infração até a notificação |
+| `triagemAlerta1Dias` / `2` / `3` | `TRIAGEM_ALERTA1_DIAS` … | 15 / 20 / 23 | 0 = sem o alerta |
+| `triagemLoteHora` | `TRIAGEM_LOTE_HORA` | 23 | Hora da rotina da noite; 0 = meia-noite |
+
+## 12. Onde está no código
+
+| Parte | Arquivo |
+| --- | --- |
+| Estados, fila, distribuição, decisões, lotes, prazo | `server/src/services/triagem.js` |
+| Rotas `/api/triagem/*` | `server/src/routes/triagem.js` |
+| Perfis: itens, perfis padrão, regras | `server/src/permissoes.js` |
+| Login e permissão (`requireAuth`, `exige`, `pode`) | `server/src/auth.js` |
+| Usuários e perfis (`/api/usuarios`, `/api/perfis`) | `server/src/routes/usuarios.js` |
+| Entrada da infração na triagem | `services/ingest.js` e `services/velocidadeMedia.js` (`entrou(id)`) |
+| Presença por tela (WebSocket) | `server/src/ws.js` → `triagem.paginaMudou()` |
+| API da PRF (lotes, `revisado_por`) | `server/src/routes/prf.js` |
+| Banco: tabelas e migração | `db/schema.sql`, `server/scripts/db-init.js` |
+| Telas | `web/src/pages/TriagemAoVivo.jsx`, `TriagemFila.jsx` (Passivo e Revisão), `TriagemPainel.jsx`, `TriagemLotes.jsx`, `TriagemRegras.jsx`, `Usuarios.jsx` |
+| Peças comuns (barra, prazo, descarte, botões) | `web/src/components/Triagem.jsx` |
+| Menu por perfil | `web/src/App.jsx` (`MENU`, `menuVisivel`) |
+
+### Rotas internas (`/api/triagem`, com login)
+
+| Rota | Permissão |
+| --- | --- |
+| `GET /barra` | qualquer usuário logado (só números) |
+| `GET /minha` · `POST /agente {modo}` | Triagem ao vivo · agir |
+| `POST /:id/decidir {acao, motivo_id, obs}`, com `acao` = `validar`, `descartar`, `devolver`, `pular` ou `aprovar` | ter o registro + agir em ao vivo, passivo ou revisão |
+| `POST /pegar {tipo, id?, filtros}` · `POST /soltar {tipo}` | Passivo ou Revisão · agir |
+| `GET /passivo` · `GET /revisao` | Passivo · ver / Revisão · ver |
+| `POST /descartar-grupo {ids, motivo_id, obs}` | Passivo · agir |
+| `POST /:id/reabrir` | Reabrir descartados |
+| `GET /painel?dias=` | Painel · ver (o seu) / agir (equipe) |
+| `GET /lotes` · `GET /lotes/:id` · `POST /lotes/:id/fechar` | Lotes · ver / agir |
+| `GET /motivos` · `POST/PUT /motivos` | logado / Regras · agir |
+| `GET/PUT/DELETE /regras/:chave` | Regras · ver / agir |
+
+## 13. Mudanças comuns
+
+| Mudança | O que fazer |
+| --- | --- |
+| Voltar a 1 etapa | Regras e motivos → Etapas = 1 (sem código) |
+| Outro prazo ou outros alertas | Regras e motivos (sem código) |
+| Novo motivo de descarte | Regras e motivos → Novo motivo (sem código) |
+| Lote por quantidade em vez de diário | `aprovarInterno()` e `rotinaLotes()` em `services/triagem.js`: abrir um lote novo quando `qtd` chegar ao limite |
+| Prioridade por tipo na fila | `ORDER BY` em `distribuirInterno()` e `pegar()` (hoje: `ocorrido_em, id`) |
+| Tempo limite de análise | Em `verificarSoltos()`, soltar `analise` com `triagem_desde` mais velho que o limite |
+| Nova tela no menu com permissão | Item em `ITENS` (`permissoes.js`), entrada em `MENU` (`App.jsx`), `exige()` na rota do servidor |
+| Novo perfil padrão | `PERFIS_PADRAO` (só vale para banco novo; nos existentes, crie pela tela) |
+
+## 14. Teste rápido (roteiro)
+
+1. Rode `npm run db:init` e reinicie o servidor. O log mostra `[triagem] ligada · 2 etapa(s) …`.
+2. Em Usuários e perfis, crie `agente1` (Agente), `rev1` (Revisor) e `sup1` (Supervisor de triagem).
+3. **agente1:** Triagem ao vivo → Disponível. A próxima infração abre sozinha.
+   - Validar com V.
+   - Descartar com D: escolha o motivo pelas teclas 1–9.
+   - Devolver com N.
+4. **Feche a tela do agente.** Em até 20 s, a infração que estava com ele volta. As novas passam a ir para o Passivo.
+5. **rev1:** Revisão → Começar pelo mais antigo → Aprovar (A). O registro entra no lote do dia (Lotes).
+6. **sup1:**
+   - Lotes → Fechar agora. A API da PRF passa a entregar o lote.
+   - Painel da triagem: agentes, tempos, motivos.
+   - Reabrir um descartado no pop-up do registro.
+7. **Técnico:** não vê Registros nem Consulta de placa, e `/api/triagem/passivo` responde 403.

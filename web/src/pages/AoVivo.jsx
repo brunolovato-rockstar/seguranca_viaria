@@ -135,7 +135,7 @@ export default function AoVivo() {
   const [open, setOpen] = useState(null);
   const [now, setNow] = useState(new Date());
   const [captura, setCaptura] = useState(true);
-  const { user, toast } = useApp();
+  const { user, toast, pode } = useApp();
   // gravação sob demanda: camera_id -> { id, inicio } das gravações em andamento (qualquer usuário)
   const [grav, setGrav] = useState({});
   const [gravBusy, setGravBusy] = useState(false);
@@ -282,7 +282,7 @@ export default function AoVivo() {
             <div className="panel-h" style={{ position: 'relative' }}>Últimas detecções
               <span className="r"><button className="btn sm" data-filtro onClick={() => setShowFiltro(!showFiltro)} title="Escolher quais analíticos aparecem">
                 Analíticos{hidden.size ? ` · ${hidden.size} oculto${hidden.size > 1 ? 's' : ''}` : ''}<Icon n="down" style={{ width: 12, height: 12 }} /></button></span>
-              {showFiltro && <FiltroAnaliticos ans={ans} hidden={hidden} setHidden={setHidden} onGravar={gravar} admin={user.perfil === 'admin'} onClose={() => setShowFiltro(false)} />}
+              {showFiltro && <FiltroAnaliticos ans={ans} hidden={hidden} setHidden={setHidden} onGravar={gravar} admin={pode('analiticos', 'agir')} onClose={() => setShowFiltro(false)} />}
             </div>
             <div className="list">
               {!captura && <div className="empty" style={{ padding: 16, borderBottom: '1px solid var(--line)' }}>Captura pausada: o ao vivo continua, mas nenhum evento novo é gravado.</div>}

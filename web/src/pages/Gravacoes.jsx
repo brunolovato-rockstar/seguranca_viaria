@@ -8,7 +8,7 @@ import EventModal from '../components/EventModal.jsx';
 const ST = { gravando: ['st-bad', 'Gravando'], concluida: ['st-ok', 'Concluída'], erro: ['st-warn', 'Falhou'] };
 
 export default function Gravacoes() {
-  const { user, toast } = useApp();
+  const { pode, toast } = useApp();
   const [cams, setCams] = useState([]);
   const [rows, setRows] = useState([]);
   const [info, setInfo] = useState({});
@@ -77,7 +77,7 @@ export default function Gravacoes() {
                       {g.url && <button className="btn sm" onClick={() => setVer(g)}><Icon n="live" />Assistir</button>}
                       {g.url && <a className="btn sm" href={media(g.url)} download={nomeArquivo(g)}><Icon n="download" />Baixar</a>}
                       <button className="btn sm icon" title="Descrição" onClick={() => descrever(g)}><Icon n="edit" /></button>
-                      {user.perfil === 'admin' && g.status !== 'gravando' && <button className="btn sm icon" title="Excluir" onClick={() => excluir(g)}><Icon n="trash" /></button>}
+                      {pode('gravacoes', 'agir') && g.status !== 'gravando' && <button className="btn sm icon" title="Excluir" onClick={() => excluir(g)}><Icon n="trash" /></button>}
                     </td>
                   </tr>
                 );

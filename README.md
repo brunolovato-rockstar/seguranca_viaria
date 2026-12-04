@@ -99,3 +99,15 @@ Autenticação Digest (RFC 2617), como manda o protocolo. Senhas das câmeras fi
 cd web && npm run build
 cd ../server && npm start      # serve a API e o front em http://localhost:3001
 ```
+
+## Triagem de infrações e perfis de acesso
+
+Toda infração passa por uma mesa de triagem antes de ir para a PRF:
+
+- fila ao vivo, com um registro por agente;
+- passivo, quando não há agente ativo;
+- revisão (2ª etapa);
+- descarte com motivo;
+- lotes diários por tipo de infração.
+
+O menu e a API seguem o perfil de cada usuário. As regras completas (estados, transições, lotes, prazo, perfis e onde mudar no código) estão em [docs/TRIAGEM.md](docs/TRIAGEM.md). Depois de atualizar, rode `npm run db:init`: ele cria os perfis e os motivos de descarte e manda as infrações que estavam aguardando para o passivo.

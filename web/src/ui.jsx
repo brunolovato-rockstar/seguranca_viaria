@@ -58,6 +58,16 @@ const P = {
   traffic: <><path d="M5 21L9 3M19 21L15 3" /><path d="M12 4v2.5M12 10.5v3M12 17.5v3" /></>,
   avgspeed: <><circle cx="4" cy="18" r="2" /><circle cx="20" cy="18" r="2" /><path d="M6 18h12" strokeDasharray="2 2" /><path d="M6.5 12a5.5 5.5 0 0 1 11 0" /><path d="M12 12l3-3.5" /></>,
   plate: <><rect x="2" y="7" width="20" height="10" rx="2" /><path d="M6 12h3M11 12h2M15 12h3" /></>,
+  // triagem
+  inbox: <><path d="M3 13l3-8h12l3 8v6H3z" /><path d="M3 13h5l1 3h6l1-3h5" /></>,
+  check2: <><path d="M3 12.5l4 4 6.5-7.5" /><path d="M11 15.5l1 1L20.5 7" /></>,
+  stack: <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 13l9 5 9-5" /></>,
+  box: <><path d="M3 7l9-4 9 4v10l-9 4-9-4z" /><path d="M3 7l9 4 9-4M12 11v10" /></>,
+  undo: <path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />,
+  x: <path d="M6 6l12 12M18 6L6 18" />,
+  skip: <path d="M5 5l9 7-9 7zM18 5v14" />,
+  timer: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></>,
+  reopen: <><path d="M4 12a8 8 0 1 0 2.4-5.7" /><path d="M4 4v5h5" /></>,
 };
 export const Icon = ({ n, ...p }) => <svg className="i" viewBox="0 0 24 24" {...p}>{P[n] || P.ai}</svg>;
 
@@ -103,8 +113,25 @@ export function ago(t) {
   return h < 24 ? `há ${h} h` : `há ${Math.round(h / 24)} d`;
 }
 
+/** Estado na triagem (eventos.triagem) — docs/TRIAGEM.md */
+export const TRI = { na: ['st-mute', 'Não se aplica'], pendente: ['st-warn', 'Passivo'], fila: ['st-acc', 'Na fila'], analise: ['st-acc', 'Em análise'],
+  validado: ['st-acc', 'Aguarda revisão'], revisao: ['st-acc', 'Em revisão'], aprovado: ['st-ok', 'Aprovado'], descartado: ['st-bad', 'Descartado'] };
+export const TriBadge = ({ s, title }) => <span className={`badge ${(TRI[s] || TRI.na)[0]}`} title={title}>{(TRI[s] || TRI.na)[1]}</span>;
+/** Segundos → "42 s" · "3 min 10 s" · "2 h 05 min" · "3 dias" */
+export const fmtTempo = (s) => {
+  if (s == null || Number.isNaN(Number(s))) return '—';
+  s = Math.max(0, Math.round(Number(s)));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min${s % 60 ? ` ${String(s % 60).padStart(2, '0')} s` : ''}`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} min`;
+  const d = Math.floor(s / 86400); return `${d} ${d === 1 ? 'dia' : 'dias'}`;
+};
+
 export const PRF = { na: ['st-mute', 'Não se aplica'], aguardando: ['st-mute', 'Aguarda validação'], fila: ['st-warn', 'Aguardando coleta'], enviado: ['st-ok', 'Entregue à PRF'], erro: ['st-bad', 'Erro no envio'] };
-export const PrfBadge = ({ s }) => <span className={`badge ${(PRF[s] || PRF.na)[0]}`}>{(PRF[s] || PRF.na)[1]}</span>;
+export const PrfBadge = ({ s, tri }) => (s === 'aguardando' && tri === 'aprovado'
+  ? <span className="badge st-acc" title="Aprovado na triagem: sai para a PRF quando o lote do dia fechar">No lote · aguarda fechar</span>
+  : s === 'aguardando' && tri && tri !== 'na' ? <span className="badge st-mute">Em triagem</span>
+    : <span className={`badge ${(PRF[s] || PRF.na)[0]}`}>{(PRF[s] || PRF.na)[1]}</span>);
 
 export const Head = ({ crumb, title, children }) => (
   <>

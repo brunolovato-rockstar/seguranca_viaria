@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
 import { encrypt } from '../src/crypto.js';
+import { PERFIS_PADRAO } from '../src/permissoes.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const dbDir = path.resolve(dir, '../../db');
@@ -65,14 +66,70 @@ await addCol('eventos', 'prf_fila_em', 'DATETIME(3) NULL');
   if (r.affectedRows) console.log(`→ ${r.affectedRows} registro(s) já validados liberados para a API da PRF`);
 }
 
+// ---------- Perfis de acesso (docs/TRIAGEM.md, "Perfis e menu") ----------
+await addCol('usuarios', 'perfil_id', 'INT UNSIGNED NULL');
+for (const p of PERFIS_PADRAO) { // só cria o que falta: perfil já existente pode ter sido editado na tela
+  const [[ja]] = await conn.query('SELECT id FROM perfis WHERE nome=?', [p.nome]);
+  if (!ja) {
+    await conn.query('INSERT INTO perfis (nome, descricao, admin, permissoes, sistema) VALUES (?,?,?,?,1)', [p.nome, p.descricao, p.admin, JSON.stringify(p.permissoes)]);
+    console.log(`→ Perfil "${p.nome}" criado`);
+  }
+}
+const [[pAdm]] = await conn.query("SELECT id FROM perfis WHERE nome='Administrador'");
+const [[pOp]] = await conn.query("SELECT id FROM perfis WHERE nome='Operador'");
+{
+  const [r] = await conn.query("UPDATE usuarios SET perfil_id = IF(perfil='admin', ?, ?) WHERE perfil_id IS NULL", [pAdm.id, pOp.id]);
+  if (r.affectedRows) console.log(`→ ${r.affectedRows} usuário(s) ligados ao perfil Administrador/Operador`);
+}
+
+// ---------- Triagem de infrações (docs/TRIAGEM.md) ----------
+const temCol = async (tabela, coluna) => (await conn.query('SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND COLUMN_NAME=?', [name, tabela, coluna]))[0][0].n > 0;
+const triagemNova = !(await temCol('eventos', 'triagem'));
+await addCol('eventos', 'triagem', "ENUM('na','fila','analise','pendente','validado','revisao','aprovado','descartado') NOT NULL DEFAULT 'na'");
+await addCol('eventos', 'triagem_usuario_id', 'INT UNSIGNED NULL');
+await addCol('eventos', 'triagem_origem', "ENUM('aovivo','passivo') NULL");
+await addCol('eventos', 'triagem_desde', 'DATETIME(3) NULL');
+await addCol('eventos', 'triagem_evitar_id', 'INT UNSIGNED NULL');
+await addCol('eventos', 'devolucoes', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0');
+await addCol('eventos', 'revisado_por', 'INT UNSIGNED NULL');
+await addCol('eventos', 'revisado_em', 'DATETIME NULL');
+await addCol('eventos', 'descarte_motivo_id', 'INT UNSIGNED NULL');
+await addCol('eventos', 'descarte_obs', 'VARCHAR(300) NULL');
+await addCol('eventos', 'lote_id', 'INT UNSIGNED NULL');
+await addCol('evento_log', 'estado_de', 'VARCHAR(20) NULL');
+await addCol('evento_log', 'estado_para', 'VARCHAR(20) NULL');
+await addCol('evento_log', 'duracao_s', 'DECIMAL(10,1) NULL');
+for (const [ix, def] of [['ix_ev_triagem', '(triagem, ocorrido_em)'], ['ix_ev_lote', '(lote_id)']]) {
+  const [[c]] = await conn.query("SELECT COUNT(*) n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=? AND TABLE_NAME='eventos' AND INDEX_NAME=?", [name, ix]);
+  if (!c.n) { await conn.query(`ALTER TABLE eventos ADD INDEX ${ix} ${def}`); console.log(`→ Índice eventos.${ix} criado`); }
+}
+if (triagemNova) { // registros que já existiam: aguardando vão para o passivo; validados contam como aprovados (já foram para a PRF)
+  const [r] = await conn.query(`UPDATE eventos e JOIN analiticos a ON a.chave=e.chave AND a.infracao=1
+     SET e.triagem = CASE e.status_validacao WHEN 'validado' THEN 'aprovado' WHEN 'descartado' THEN 'descartado' ELSE 'pendente' END,
+         e.triagem_desde = COALESCE(e.validado_em, e.recebido_em)`);
+  console.log(`→ Triagem: ${r.affectedRows} infração(ões) existentes classificadas (aguardando → passivo)`);
+}
+{
+  const [[m]] = await conn.query('SELECT COUNT(*) n FROM descarte_motivos');
+  if (!m.n) {
+    const MOTIVOS = [ // nome, grupo, erro do analítico, exige texto
+      ['Leitura de placa', 'imagem', 0, 0], ['Imagem incompatível', 'imagem', 0, 0], ['Vídeo não conclusivo', 'video', 0, 0],
+      ['Infração não confirmada', 'analitico', 1, 0], ['Veículo oficial ou de emergência', 'regra', 0, 0],
+      ['Duplicado (mesmo veículo e infração)', 'sistema', 0, 0], ['Imagem com falha (escura, borrada, corte)', 'camera', 0, 0], ['Outro', 'outros', 0, 1],
+    ];
+    for (const [i, x] of MOTIVOS.entries()) await conn.query('INSERT INTO descarte_motivos (nome, grupo, erro_analitico, exige_texto, ordem) VALUES (?,?,?,?,?)', [...x, (i + 1) * 10]);
+    console.log(`→ ${MOTIVOS.length} motivos de descarte pré-cadastrados`);
+  }
+}
+
 console.log('→ Analíticos e códigos (db/seed.sql)');
 await conn.query(fs.readFileSync(path.join(dbDir, 'seed.sql'), 'utf8'));
 
 const adminUser = (process.env.ADMIN_USER || 'admin').toLowerCase();
 const [[admin]] = await conn.query('SELECT id FROM usuarios WHERE usuario=?', [adminUser]);
 if (!admin) {
-  await conn.query('INSERT INTO usuarios (usuario, nome, perfil, senha_hash) VALUES (?,?,?,?)',
-    [adminUser, 'Administrador', 'admin', await bcrypt.hash(process.env.ADMIN_PASSWORD || 'admin123', 10)]);
+  await conn.query('INSERT INTO usuarios (usuario, nome, perfil, perfil_id, senha_hash) VALUES (?,?,?,?,?)',
+    [adminUser, 'Administrador', 'admin', pAdm.id, await bcrypt.hash(process.env.ADMIN_PASSWORD || 'admin123', 10)]);
   console.log(`→ Usuário criado: ${adminUser} / ${process.env.ADMIN_PASSWORD || 'admin123'}`);
 } else {
   console.log(`→ Usuário ${adminUser} já existe`);

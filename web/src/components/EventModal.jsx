@@ -5,7 +5,8 @@ import { useNavigate } from 'react-router-dom';
 import { api, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
 import ImageZoom, { ZoomBox, useZoom } from './ImageZoom.jsx';
-import { AN_ICON, Icon, Plate, PrfBadge, fmtD, fmtDT, fmtT, groupOf } from '../ui.jsx';
+import { AN_ICON, Icon, Plate, PrfBadge, TriBadge, fmtD, fmtDT, fmtT, groupOf } from '../ui.jsx';
+import { PrazoChip } from './Triagem.jsx';
 
 const PLACA_RX = /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/;
 const MOTIVOS = ['Leitura OCR incorreta', 'Placa não lida pela câmera', 'Caractere ilegível', 'Outro'];
@@ -14,8 +15,13 @@ const fmtVel = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { m
 const fmtTempo = (s) => { const m = Math.floor(s / 60), r = Math.round(s % 60); return m ? `${m} min ${String(r).padStart(2, '0')} s` : `${r} s`; };
 const lerDados = (ev) => { try { return typeof ev?.dados === 'string' ? JSON.parse(ev.dados) : (ev?.dados || {}); } catch { return {}; } };
 
-export default function EventModal({ id, ids = [], onClose, onChange }) {
-  const { user, toast } = useApp();
+/**
+ * embutido: mostra o registro dentro de uma tela (Triagem ao vivo, Passivo, Revisão), sem a janela por cima.
+ * acoes: faixa de decisão no lugar da faixa de validação (botões da triagem).
+ */
+export default function EventModal({ id, ids = [], onClose, onChange, embutido = false, acoes = null }) {
+  const { user, toast, pode, triagem } = useApp();
+  const triagemAtiva = triagem ? triagem.regras?.ativa !== false : true;
   const nav = useNavigate();
   const [cur, setCur] = useState(id);
   const [ev, setEv] = useState(null);
@@ -27,6 +33,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
   const [quadro, setQuadro] = useState(null); // quadro do vídeo aberto em tela cheia
   const clipe = useRef(null);                  // controles do vídeo (play, quadro a quadro, capturar)
 
+  useEffect(() => { setCur(id); }, [id]);
   const load = useCallback(() => api(`/eventos/${cur}`).then(setEv).catch((e) => toast(e.message, 'bad')), [cur, toast]);
   useEffect(() => { setEv(null); setEdit(null); setZoom(null); setQuadro(null); load(); }, [load]);
   // o clipe fica pronto alguns segundos depois da infração: atualiza quando chegar
@@ -40,8 +47,18 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
   const prev = pos > 0 ? ids[pos - 1] : null;
   const next = pos >= 0 && pos < ids.length - 1 ? ids[pos + 1] : null;
 
+  const reabrir = async () => {
+    try {
+      await api(`/triagem/${ev.id}/reabrir`, { method: 'POST', body: {} });
+      toast(`Registro #${ev.id} reaberto: voltou para o passivo.`);
+      load(); onChange?.(ev);
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+  // placa e marca do vídeo: quem tem Registros "agir" ou quem está com o registro na triagem
+  const podeAlterar = pode('registros', 'agir') || (ev && ev.triagem_usuario_id === user.id);
+
   const validar = useCallback(async () => {
-    if (!ev || ev.status_validacao === 'validado') return;
+    if (!ev || ev.status_validacao === 'validado' || triagemAtiva || !pode('registros', 'agir')) return;
     try {
       const r = await api(`/eventos/${ev.id}/validar`, { method: 'POST' });
       setEv(r);
@@ -50,7 +67,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
       toast(`Registro #${r.id} validado por ${user.usuario}.`);
       onChange?.(r);
     } catch (e) { toast(e.message, 'bad'); }
-  }, [ev, toast, user, onChange]);
+  }, [ev, toast, user, onChange, triagemAtiva, pode]);
 
   // corrige a marca da infração no vídeo; a câmera aprende o ajuste para os próximos clipes
   const marcarClipe = useCallback(async (s) => {
@@ -105,6 +122,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
         if (e.key === 'm' || e.key === 'M') { vid.marcar(); return; }
       }
       if (e.key === 'z' || e.key === 'Z') { if (imgEvento || imgOutra) setZoom(0); return; }
+      if (embutido) return; // na triagem, as outras teclas são das decisões (AcoesTriagem)
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowLeft' && prev) setCur(prev);
       if (e.key === 'ArrowRight' && next) setCur(next);
@@ -112,26 +130,24 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [prev, next, validar, onClose, zoom, quadro, verVideo, ev, imgEvento, imgOutra]);
+  }, [prev, next, validar, onClose, zoom, quadro, verVideo, ev, imgEvento, imgOutra, embutido]);
 
   const corrigida = !!ev?.placa_ocr;
   const importado = (() => { try { const d = typeof ev?.dados === 'string' ? JSON.parse(ev.dados) : ev?.dados; return d?.importado || null; } catch { return null; } })();
   const ultimaCorr = ev?.log?.find((l) => l.acao === 'Placa corrigida');
 
-  return (
-    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="mwrap">
-        <button className="navarrow l" disabled={!prev} onClick={() => setCur(prev)} title="Anterior (←)"><Icon n="chevL" /></button>
-        <button className="navarrow r" disabled={!next} onClick={() => setCur(next)} title="Próximo (→)"><Icon n="chevR" /></button>
-        <div className="modal">
+  const corpo = (
+        <div className={`modal ${embutido ? 'embutido' : ''}`}>
           {!ev ? <div className="empty">Carregando…</div> : (
             <>
               <div className="dt-head" style={{ '--gc': g.c, '--gbg': g.bg }}>
                 <div className="dt-ic"><Icon n={AN_ICON[ev.chave]} /></div>
                 <div className="dt-tt"><small>{g.n}</small><h2>{ev.analitico_nome || ev.codigo_origem}</h2><p>{vm ? <>Calculado no servidor · trecho {vm.trecho_nome}</> : <>{ev.origem === 'itscam' ? 'Leitura de placa' : <>Código da câmera: <span className="mono">{ev.codigo_origem}</span></>} · origem {ev.origem === 'itscam' ? 'ITSCAM (Cliente REST)' : ev.origem === 'itsapi' ? 'push da câmera' : 'API HTTP'}</>}{importado && <> · <span className="tag-imp">importado do teste (#{importado.id})</span></>}</p></div>
-                <div className="dt-r"><div><b>#{ev.id}</b>{fmtDT(ev.ocorrido_em)}{pos >= 0 && <div>{pos + 1} de {ids.length}</div>}</div><button className="btn icon" onClick={onClose} aria-label="Fechar">✕</button></div>
+                <div className="dt-r"><div><b>#{ev.id}</b>{fmtDT(ev.ocorrido_em)}{pos >= 0 && !embutido && <div>{pos + 1} de {ids.length}</div>}
+                  {ev.analitico_infracao && triagemAtiva && ev.triagem !== 'aprovado' && ev.triagem !== 'descartado' && <div style={{ marginTop: 4 }}><PrazoChip ocorrido={ev.ocorrido_em} /></div>}</div>
+                  {!embutido && <button className="btn icon" onClick={onClose} aria-label="Fechar">✕</button>}</div>
               </div>
-              {ev.status_validacao === 'validado' ? (
+              {acoes || (triagemAtiva && ev.triagem && ev.triagem !== 'na' ? <FaixaTriagem ev={ev} podeReabrir={pode('triagem_reabrir', 'agir')} onReabrir={reabrir} /> : ev.status_validacao === 'validado' ? (
                 <div className={`vband ok ${just ? 'just' : ''}`}>
                   <span className="vbig"><Icon n="check" /></span>
                   <div><b>Validado por {ev.validado_por_nome}</b><small>Usuário <span className="mono">{ev.validado_por_usuario}</span> · validado em {fmtD(ev.validado_em)} às {fmtT(ev.validado_em)} · assinatura enviada junto ao registro para a PRF</small></div>
@@ -139,15 +155,17 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
               ) : (
                 <div className="vband">
                   <div><b>Aguardando validação</b><small>Confira as imagens e valide para assinar o registro com o seu usuário ({user.usuario}).</small></div>
-                  <button className="btn pri lg" onClick={validar}><Icon n="check" />Validar registro<kbd>V</kbd></button>
+                  {pode('registros', 'agir') && ev.analitico_infracao ? <button className="btn pri lg" onClick={validar}><Icon n="check" />Validar registro<kbd>V</kbd></button> : null}
                 </div>
-              )}
+              ))}
               <div className="dt-chips">
                 {vm ? <span>Câmeras <b>{vm.entrada.camera_codigo} → {vm.saida.camera_codigo}</b></span> : <span>Câmera <b>{ev.camera_codigo || '—'} · {ev.camera_nome || ''}</b></span>}
                 {ev.camera_km && <span>Local <b>{ev.camera_rodovia} km {String(ev.camera_km).replace('.', ',')}</b></span>}
                 <span>Faixa <b>{ev.faixa ?? '—'}</b></span>
                 {ev.sentido && <span>Sentido <b>{ev.sentido}</b></span>}
-                <span>Envio PRF <PrfBadge s={ev.status_prf} /></span>
+                {triagemAtiva && ev.triagem && ev.triagem !== 'na' && <span>Triagem <TriBadge s={ev.triagem} /></span>}
+                {ev.lote_id && <span>Lote <b>#{ev.lote_id}</b></span>}
+                <span>Envio PRF <PrfBadge s={ev.status_prf} tri={triagemAtiva ? ev.triagem : null} /></span>
               </div>
               {provaDe && (
                 <div className="vm-prova"><Icon n="avgspeed" /><span>Esta passagem foi usada como prova da infração de <b>velocidade média #{provaDe}</b>.</span>
@@ -161,7 +179,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
               )}
               {ev.clipe_url && (
                 <div style={{ display: verVideo ? 'block' : 'none' }}>
-                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={marcarClipe} />
+                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} />
                 </div>
               )}
               {verVideo && ev.clipe_url ? null : vm ? (
@@ -214,8 +232,8 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
                     <>
                       <small>Placa{corrigida && <span className="tag-ed">corrigida</span>}</small>
                       <div className="pl-row"><Plate p={ev.placa} lg />{ev.placa_confianca != null && !corrigida && <span className="muted" style={{ fontSize: 12 }}>{ev.placa_confianca}%</span>}
-                        <button className="btn sm" onClick={() => setEdit({ placa: ev.placa || '', motivo: MOTIVOS[0], erro: '' })}><Icon n="edit" />{ev.placa ? 'Corrigir' : 'Informar'}</button>
-                        {ev.placa && <button className="btn sm" onClick={() => { onClose(); nav(`/veiculo/${ev.placa}`); }} title="Todas as passagens e infrações desta placa"><Icon n="history" />Histórico da placa</button>}</div>
+                        {podeAlterar && <button className="btn sm" onClick={() => setEdit({ placa: ev.placa || '', motivo: MOTIVOS[0], erro: '' })}><Icon n="edit" />{ev.placa ? 'Corrigir' : 'Informar'}</button>}
+                        {ev.placa && pode('veiculo') && !embutido && <button className="btn sm" onClick={() => { onClose(); nav(`/veiculo/${ev.placa}`); }} title="Todas as passagens e infrações desta placa"><Icon n="history" />Histórico da placa</button>}</div>
                       {corrigida && <div className="ocr">OCR: <s className="mono">{ev.placa_ocr === 'NAO_LIDA' ? 'não lida' : ev.placa_ocr}</s>{ultimaCorr && ` · por ${ultimaCorr.usuario_txt}`}</div>}
                     </>
                   )}
@@ -238,15 +256,54 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
                   </ol>
                 )}
               </div>
-              <div className="mf"><span className="sp">{verVideo && ev.clipe_url
+              {!embutido && <div className="mf"><span className="sp">{verVideo && ev.clipe_url
                 ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia · Z quadro em tela cheia · M marca a infração aqui'
-                : 'Use ← → para navegar · roda do mouse amplia a foto · Z tela cheia'}{ev.status_validacao !== 'validado' && ' · V para validar'}</span><button className="btn" onClick={onClose}>Fechar</button></div>
+                : 'Use ← → para navegar · roda do mouse amplia a foto · Z tela cheia'}{ev.status_validacao !== 'validado' && !triagemAtiva && pode('registros', 'agir') && ' · V para validar'}</span><button className="btn" onClick={onClose}>Fechar</button></div>}
+              {embutido && <div className="mf tri-dica"><span className="sp">{verVideo && ev.clipe_url
+                ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia · Z quadro em tela cheia · M marca a infração aqui'
+                : 'Roda do mouse amplia a foto · Z tela cheia'}</span></div>}
             </>
           )}
         </div>
-      </div>
+  );
+  const zooms = (
+    <>
       {zoom != null && fotos.length > 0 && <ImageZoom imagens={fotos} start={Math.min(zoom, fotos.length - 1)} onClose={() => setZoom(null)} />}
       {quadro && <ImageZoom imagens={[quadro]} onClose={() => { URL.revokeObjectURL(quadro.src); setQuadro(null); }} />}
+    </>
+  );
+  if (embutido) return <>{corpo}{zooms}</>;
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="mwrap">
+        <button className="navarrow l" disabled={!prev} onClick={() => setCur(prev)} title="Anterior (←)"><Icon n="chevL" /></button>
+        <button className="navarrow r" disabled={!next} onClick={() => setCur(next)} title="Próximo (→)"><Icon n="chevR" /></button>
+        {corpo}
+      </div>
+      {zooms}
+    </div>
+  );
+}
+
+/** Situação do registro na triagem (no lugar do botão Validar quando a triagem está ligada). */
+function FaixaTriagem({ ev, podeReabrir, onReabrir }) {
+  const quem = (u, n) => (n ? `${n} (${u})` : u);
+  const t = ev.triagem;
+  const linhas = {
+    pendente: ['No passivo', 'Chegou sem agente ativo (ou foi devolvido). Será triado na tela Passivo.'],
+    fila: ['Na fila da triagem ao vivo', 'Vai para o próximo agente livre.'],
+    analise: [`Em análise com ${quem(ev.triagem_usuario, ev.triagem_usuario_nome)}`, ev.triagem_origem === 'passivo' ? 'Pelo passivo' : 'Triagem ao vivo'],
+    validado: [`Validado por ${quem(ev.validado_por_usuario, ev.validado_por_nome)} · aguardando revisão`, `1ª etapa em ${fmtD(ev.validado_em)} às ${fmtT(ev.validado_em)}. Falta a 2ª etapa.`],
+    revisao: [`Em revisão com ${quem(ev.triagem_usuario, ev.triagem_usuario_nome)}`, `Validado por ${ev.validado_por_usuario || '—'} na 1ª etapa.`],
+    aprovado: [`Aprovado${ev.revisado_por_usuario ? ` · revisado por ${quem(ev.revisado_por_usuario, ev.revisado_por_nome)}` : ''}`,
+      `Validado por ${ev.validado_por_usuario || '—'}${ev.validado_em ? ` em ${fmtD(ev.validado_em)} ${fmtT(ev.validado_em)}` : ''}${ev.lote_id ? ` · lote #${ev.lote_id} (${ev.lote_status === 'aberto' ? 'aberto, sai na rotina da noite' : ev.lote_status === 'coletado' ? 'coletado pela PRF' : 'liberado para a PRF'})` : ''}`],
+    descartado: [`Descartado · ${ev.descarte_motivo || 'sem motivo'}`, ev.descarte_obs || 'Não vai para a PRF. O supervisor pode reabrir.'],
+  }[t] || [t, ''];
+  return (
+    <div className={`vband ${t === 'aprovado' ? 'ok' : t === 'descartado' ? 'bad' : ''}`}>
+      {t === 'aprovado' && <span className="vbig"><Icon n="check" /></span>}
+      <div><b>{linhas[0]}</b><small>{linhas[1]}</small></div>
+      {t === 'descartado' && podeReabrir && <button className="btn" onClick={onReabrir}><Icon n="reopen" />Reabrir</button>}
     </div>
   );
 }
@@ -283,7 +340,7 @@ function ClipeInfracao({ ev, ativo, ctl, onQuadro, onMarcar }) {
     const label = `Quadro do vídeo da infração #${ev.id} · ${fmtSeg(el.currentTime)}`;
     c.toBlob((b) => { if (b) onQuadro({ src: URL.createObjectURL(b), label }); }, 'image/jpeg', 0.92);
   };
-  const marcar = () => { const el = v.current; if (!el) return; el.pause(); onMarcar(Math.round(el.currentTime * 10) / 10); };
+  const marcar = () => { const el = v.current; if (!el || !onMarcar) return; el.pause(); onMarcar(Math.round(el.currentTime * 10) / 10); };
   ctl.current = { alternar, passo, capturar, marcar };
 
   // trocar de aba não reinicia o vídeo: pausa ao sair e, ao voltar, retoma só se estava tocando
@@ -340,8 +397,8 @@ function ClipeInfracao({ ev, ativo, ctl, onQuadro, onMarcar }) {
           {[0.25, 0.5, 1].map((x) => <option key={x} value={x}>{String(x).replace('.', ',')}×</option>)}
         </select>
         <button className="btn sm" onClick={irMomento}><Icon n="live" />Ir à infração ({String(off.toFixed(1)).replace('.', ',')} s)</button>
-        <button className="btn sm" onClick={marcar} disabled={Math.abs(t - off) < 0.05}
-          title="A marca está fora do ponto? Pause no quadro da infração e clique (M). Os próximos clipes desta câmera já saem ajustados."><Icon n="edit" />Marcar aqui</button>
+        {onMarcar && <button className="btn sm" onClick={marcar} disabled={Math.abs(t - off) < 0.05}
+          title="A marca está fora do ponto? Pause no quadro da infração e clique (M). Os próximos clipes desta câmera já saem ajustados."><Icon n="edit" />Marcar aqui</button>}
         <a className="btn sm" href={media(ev.clipe_url)} download={`infracao_${ev.id}.mp4`}><Icon n="download" />Baixar</a>
       </div>
     </div>

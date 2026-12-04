@@ -32,7 +32,15 @@ export async function registerStream(cam, { replace = false } = {}) {
     if (!replace) return name;
     await call('DELETE', { src: name });
   }
-  await call('PUT', { name, src });
+  try {
+    await call('PUT', { name, src });
+  } catch (e) {
+    // Na partida o vídeo ao vivo e o buffer de clipes registram a mesma câmera ao mesmo tempo; o go2rtc cria o
+    // stream mas pode responder 400 ao gravar o próprio arquivo de configuração. Se o stream existe, está tudo certo.
+    const agora = await listStreams().catch(() => null);
+    if (agora?.[name]) return name;
+    throw e;
+  }
   return name;
 }
 

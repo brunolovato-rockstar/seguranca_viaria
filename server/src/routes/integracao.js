@@ -2,11 +2,11 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { q, one } from '../db.js';
-import { requireAdmin } from '../auth.js';
+import { exige } from '../auth.js';
 import { hashToken } from './prf.js';
 
 export const integracaoRouter = express.Router();
-integracaoRouter.use(requireAdmin);
+integracaoRouter.use(exige('integracao_prf', 'agir'));
 
 integracaoRouter.get('/', async (req, res) => {
   const tokens = await q(`SELECT t.id, t.nome, t.prefixo, t.criado_em, t.ultimo_uso, t.ultimo_ip, t.consultas, t.revogado_em, u.usuario AS criado_por

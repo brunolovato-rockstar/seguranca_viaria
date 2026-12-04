@@ -60,14 +60,14 @@ export default function VelocidadeMedia() {
 /* ---------------------------------------------------------------- Monitoramento */
 
 function Monitor({ trechos, irCadastro }) {
-  const { user } = useApp();
+  const { pode } = useApp();
   if (!trechos.length) {
     return (
       <div className="panel vm-vazio">
         <Icon n="speed" />
         <b>Nenhum trecho de velocidade média</b>
         <p>Um trecho liga duas câmeras já cadastradas: a placa lida na entrada e depois na saída dá a velocidade média entre elas.</p>
-        {user.perfil === 'admin' && <button className="btn pri" onClick={irCadastro}><Icon n="plus" />Cadastrar trecho</button>}
+        {pode('velocidade_media', 'agir') && <button className="btn pri" onClick={irCadastro}><Icon n="plus" />Cadastrar trecho</button>}
       </div>
     );
   }
@@ -291,9 +291,9 @@ function ParModal({ id, ids = [], onClose, onInfracao }) {
 const NOVO = { nome: '', rodovia: '', cam_entrada_id: '', cam_saida_id: '', distancia_m: '', limite_kmh: 80, tolerancia_kmh: 7, tempo_max_min: 30, geometria: null, ativo: 1 };
 
 function Trechos({ trechos, reload }) {
-  const { user, toast } = useApp();
+  const { pode, toast } = useApp();
   const [edit, setEdit] = useState(null);
-  const admin = user.perfil === 'admin';
+  const admin = pode('velocidade_media', 'agir');
   const remover = async (t) => {
     if (!window.confirm(`Excluir o trecho "${t.nome}"? Os registros de infração continuam no banco.`)) return;
     try { await api(`/trechos/${t.id}`, { method: 'DELETE' }); toast('Trecho excluído.'); reload(); } catch (e) { toast(e.message, 'bad'); }

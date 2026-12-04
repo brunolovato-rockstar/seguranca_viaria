@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 import { pool } from './db.js';
-import { authRouter, requireAuth } from './auth.js';
+import { authRouter, requireAuth, exige } from './auth.js';
 import { camerasRouter } from './routes/cameras.js';
 import { eventosRouter } from './routes/eventos.js';
 import { miscRouter } from './routes/misc.js';
@@ -17,6 +17,9 @@ import { gravacoesRouter } from './routes/gravacoes.js';
 import { prfRouter } from './routes/prf.js';
 import { veiculosRouter } from './routes/veiculos.js';
 import { integracaoRouter } from './routes/integracao.js';
+import { triagemRouter } from './routes/triagem.js';
+import { usuariosRouter } from './routes/usuarios.js';
+import { iniciarTriagem } from './services/triagem.js';
 import { iniciarGravacoes } from './services/gravacao.js';
 import { iniciarClipes } from './services/clipes.js';
 import { carregarConfiguracoes } from './services/configuracoes.js';
@@ -52,12 +55,15 @@ app.use('/api/prf/v1', prfRouter); // API da PRF: token próprio (não usa login
 app.use('/api/integracao', requireAuth, integracaoRouter);
 app.use('/api/cameras', requireAuth, camerasRouter);
 app.use('/api/eventos', requireAuth, eventosRouter);
-app.use('/api/dashboard', requireAuth, dashboardRouter);
+// telas protegidas pelo perfil de acesso (server/src/permissoes.js · docs/TRIAGEM.md, "Perfis e menu")
+app.use('/api/dashboard', requireAuth, exige('dashboard'), dashboardRouter);
 app.use('/api/sistema', requireAuth, sistemaRouter);
-app.use('/api/trechos', requireAuth, trechosRouter);
-app.use('/api/sat', requireAuth, satRouter);
-app.use('/api/gravacoes', requireAuth, gravacoesRouter);
-app.use('/api/veiculos', requireAuth, veiculosRouter);
+app.use('/api/trechos', requireAuth, exige(['velocidade_media', 'mapa']), trechosRouter);
+app.use('/api/sat', requireAuth, exige(['trafego', 'mapa', 'ao_vivo']), satRouter);
+app.use('/api/gravacoes', requireAuth, exige(['gravacoes', 'ao_vivo']), gravacoesRouter);
+app.use('/api/veiculos', requireAuth, exige('veiculo'), veiculosRouter);
+app.use('/api/triagem', requireAuth, triagemRouter);
+app.use('/api', requireAuth, usuariosRouter);
 app.use('/api', requireAuth, miscRouter);
 app.use('/media', requireAuth, express.static(config.storageDir, { maxAge: '7d' }));
 
@@ -93,6 +99,7 @@ server.listen(config.port, async () => {
     iniciarGravacoes();
     iniciarClipes();
     iniciarTelemetria();
+    iniciarTriagem();
   } catch (e) {
     console.error('  Banco indisponível:', e.message, '\n  Rode "npm run db:init" e confira o .env');
   }

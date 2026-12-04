@@ -14,6 +14,11 @@ import Usuarios from './pages/Usuarios.jsx';
 import Gravacoes from './pages/Gravacoes.jsx';
 import IntegracaoPRF from './pages/IntegracaoPRF.jsx';
 import Configuracoes from './pages/Configuracoes.jsx';
+import TriagemAoVivo from './pages/TriagemAoVivo.jsx';
+import { TriagemPassivo, TriagemRevisao } from './pages/TriagemFila.jsx';
+import TriagemPainel from './pages/TriagemPainel.jsx';
+import TriagemLotes from './pages/TriagemLotes.jsx';
+import TriagemRegras from './pages/TriagemRegras.jsx';
 
 const Mapa = lazy(() => import('./pages/Mapa.jsx')); // Mapbox só carrega ao abrir o mapa
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
@@ -54,9 +59,34 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
     return connectWs((m) => bus.dispatchEvent(new CustomEvent(m.type, { detail: m })));
-  }, [user]);
+  }, [!!user]); // eslint-disable-line react-hooks/exhaustive-deps
+  // perfil alterado pelo administrador: o menu se ajusta sem novo login
+  useEffect(() => {
+    if (!user) return undefined;
+    const t = setInterval(() => api('/auth/me').then((r) => setUser((u) => (JSON.stringify(u) === JSON.stringify(r.usuario) ? u : r.usuario))).catch(() => {}), 60000);
+    return () => clearInterval(t);
+  }, [!!user]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ctx = useMemo(() => ({ user, setUser, toast, mode, setMode }), [user, toast, mode]);
+  // perfil de acesso: pode('registros') / pode('triagem_lotes', 'agir') — regras em docs/TRIAGEM.md, "Perfis e menu"
+  const pode = useCallback((chave, nivel = 'ver') => {
+    if (!user) return false;
+    if (user.admin) return true;
+    const v = user.permissoes?.[chave];
+    return !!v && (nivel === 'ver' || v === 'agir');
+  }, [user]);
+  // barra da fila da triagem (contadores do menu, regras): atualizada pelo WebSocket
+  const [triagem, setTriagem] = useState(null);
+  const lerTriagem = useCallback(() => api('/triagem/barra').then(setTriagem).catch(() => {}), []);
+  const logado = !!user;
+  useEffect(() => {
+    if (!logado) return undefined;
+    lerTriagem();
+    const on = (e) => { if (e.detail?.barra) setTriagem(e.detail.barra); };
+    bus.addEventListener('triagem', on);
+    const t = setInterval(lerTriagem, 30000);
+    return () => { bus.removeEventListener('triagem', on); clearInterval(t); };
+  }, [logado, lerTriagem]);
+  const ctx = useMemo(() => ({ user, setUser, toast, mode, setMode, pode, triagem, lerTriagem }), [user, toast, mode, pode, triagem, lerTriagem]);
   if (checking) return null;
   return (
     <Ctx.Provider value={ctx}>
@@ -72,8 +102,58 @@ function Clock() {
   return <div className="clock">{now.toLocaleString('pt-BR').replace(',', '')}</div>;
 }
 
+/** Itens do menu: o perfil decide quais aparecem (server/src/permissoes.js). */
+const MENU = [
+  { grupo: 'Monitoramento', itens: [
+    { to: '/dashboard', icon: 'chart', nome: 'Dashboard', p: 'dashboard' },
+    { to: '/ao-vivo', icon: 'live', nome: 'Vídeo Ao Vivo', p: 'ao_vivo' },
+    { to: '/gravacoes', icon: 'film', nome: 'Gravações', p: 'gravacoes' },
+    { to: '/registros', icon: 'records', nome: 'Registros', p: 'registros' },
+    { to: '/veiculo', icon: 'plate', nome: 'Consulta de placa', p: 'veiculo' },
+    { to: '/mapa', icon: 'map', nome: 'Mapa', p: 'mapa' },
+    { to: '/velocidade-media', icon: 'avgspeed', nome: 'Velocidade Média', p: 'velocidade_media' },
+    { to: '/trafego', icon: 'traffic', nome: 'Tráfego (SAT)', p: 'trafego' },
+  ] },
+  { grupo: 'Triagem', triagem: true, itens: [
+    { to: '/triagem', icon: 'chart', nome: 'Painel da triagem', p: 'triagem_painel', fim: true },
+    { to: '/triagem/ao-vivo', icon: 'inbox', nome: 'Triagem ao vivo', p: 'triagem_aovivo', n: (b) => b.fila + b.analise },
+    { to: '/triagem/revisao', icon: 'check2', nome: 'Revisão', p: 'triagem_revisao', n: (b) => b.validado + b.revisao, so2: true },
+    { to: '/triagem/passivo', icon: 'stack', nome: 'Passivo', p: 'triagem_passivo', n: (b) => b.pendente + b.analise_passivo, alerta: (b) => b.alertas.a3 + b.alertas.vencidos > 0 },
+    { to: '/triagem/lotes', icon: 'box', nome: 'Lotes', p: 'triagem_lotes', n: (b) => b.lotes_abertos },
+    { to: '/triagem/regras', icon: 'gear', nome: 'Regras e motivos', p: 'triagem_regras', sempre: true },
+  ] },
+  { grupo: 'Dispositivos', itens: [
+    { to: '/cameras', icon: 'camera', nome: 'Câmeras', p: 'cameras' },
+    { to: '/analiticos', icon: 'ai', nome: 'Analíticos de IA', p: 'analiticos' },
+  ] },
+  { grupo: 'Sistema', itens: [
+    { to: '/diagnostico', icon: 'pulse', nome: 'Diagnóstico', p: 'diagnostico' },
+    { to: '/telemetria', icon: 'chart', nome: 'Telemetria', p: 'telemetria' },
+    { to: '/log-acesso', icon: 'log', nome: 'Log de Acesso', p: 'log_acesso' },
+    { to: '/usuarios', icon: 'users', nome: 'Usuários e perfis', p: 'usuarios' },
+    { to: '/integracao-prf', icon: 'plug', nome: 'Integração PRF', p: 'integracao_prf', nivel: 'agir' },
+    { to: '/configuracoes', icon: 'gear', nome: 'Configurações', p: 'configuracoes', nivel: 'agir' },
+  ] },
+];
+
+/** Itens do menu visíveis para o perfil (a triagem desligada mostra só "Regras e motivos", para religar). */
+export function menuVisivel(pode, triagem) {
+  return MENU.map((g) => ({
+    ...g,
+    itens: g.itens.filter((it) => pode(it.p, it.nivel || (it.p === 'triagem_aovivo' || it.p === 'triagem_reabrir' ? 'agir' : 'ver'))
+      && (!g.triagem || it.sempre || triagem?.regras?.ativa !== false)
+      && (!it.so2 || (triagem?.regras?.etapas ?? 2) >= 2)),
+  })).filter((g) => g.itens.length);
+}
+
+/** Tela que o perfil não pode abrir. */
+function SemAcesso() {
+  return <div className="panel empty"><Icon n="lock" style={{ width: 28, height: 28 }} /><p style={{ marginTop: 10 }}>Seu perfil não tem acesso a esta tela.</p><small className="muted">Peça ao administrador ou ao supervisor para ajustar o seu perfil.</small></div>;
+}
+const Prot = ({ p, nivel = 'ver', children }) => { const { pode } = useApp(); return pode(p, nivel) ? children : <SemAcesso />; };
+
 function Shell() {
-  const { user, setUser, mode, setMode } = useApp();
+  const { user, setUser, mode, setMode, pode, triagem } = useApp();
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sv_side') === '1');
   const [menu, setMenu] = useState(false);
   const [cams, setCams] = useState({ total: 0, online: 0 });
@@ -100,7 +180,6 @@ function Shell() {
     setUser(null);
   };
   const off = cams.total - cams.online;
-  const L = ({ to, icon, children }) => <NavLink to={to}><Icon n={icon} /><span>{children}</span></NavLink>;
 
   return (
     <div className={`app ${collapsed ? 'collapsed' : ''}`}>
@@ -111,7 +190,7 @@ function Shell() {
         <div className="tb-title">Segurança Viária</div>
         <span className="tb-sep" />
         <div className="tb-item"><span className="k">Câmeras</span><span className="v">{cams.online} de {cams.total} online</span>{off > 0 && <span className="tb-warn">· {off} offline</span>}</div>
-        <Presenca admin={user.perfil === 'admin'} />
+        <Presenca admin={pode('usuarios')} />
         <div className="tb-spacer" />
         <div className={`tb-st hide-md ${off ? 'bad' : ''}`}><i />{off ? 'Atenção: câmera sem conexão' : 'Operação normal'}</div>
         <span className="tb-sep hide-md" />
@@ -121,54 +200,55 @@ function Shell() {
         <button className="tb-user" onClick={() => setMenu(!menu)}><Icon n="user" />{user.usuario}<Icon n="down" style={{ width: 12, height: 12 }} /></button>
         {menu && (
           <div className="umenu" onMouseLeave={() => setMenu(false)}>
-            <div className="who"><b>{user.nome}</b><small>{user.perfil === 'admin' ? 'Administrador' : 'Operador'}</small></div>
+            <div className="who"><b>{user.nome}</b><small>{user.perfil_nome || (user.admin ? 'Administrador' : 'Operador')}</small></div>
             <button onClick={() => { setMenu(false); nav('/log-acesso'); }}><Icon n="log" />Log de acesso</button>
             <button onClick={sair}><Icon n="out" />Sair</button>
           </div>
         )}
       </header>
       <nav className="side">
-        <h6>Monitoramento</h6>
-        <L to="/dashboard" icon="chart">Dashboard</L>
-        <L to="/ao-vivo" icon="live">Vídeo Ao Vivo</L>
-        <L to="/gravacoes" icon="film">Gravações</L>
-        <L to="/registros" icon="records">Registros</L>
-        <L to="/veiculo" icon="plate">Consulta de placa</L>
-        <L to="/mapa" icon="map">Mapa</L>
-        <L to="/velocidade-media" icon="avgspeed">Velocidade Média</L>
-        <L to="/trafego" icon="traffic">Tráfego (SAT)</L>
-        <h6>Dispositivos</h6>
-        <L to="/cameras" icon="camera">Câmeras</L>
-        <L to="/analiticos" icon="ai">Analíticos de IA</L>
-        <h6>Sistema</h6>
-        <L to="/diagnostico" icon="pulse">Diagnóstico</L>
-        {user.perfil === 'admin' && <L to="/telemetria" icon="chart">Telemetria</L>}
-        <L to="/log-acesso" icon="log">Log de Acesso</L>
-        {user.perfil === 'admin' && <L to="/usuarios" icon="users">Usuários</L>}
-        {user.perfil === 'admin' && <L to="/integracao-prf" icon="plug">Integração PRF</L>}
-        {user.perfil === 'admin' && <L to="/configuracoes" icon="gear">Configurações</L>}
+        {menuVisivel(pode, triagem).map((g) => (
+          <div key={g.grupo} className={g.triagem ? 'side-g tri' : 'side-g'}>
+            <h6>{g.grupo}</h6>
+            {g.itens.map((it) => {
+              const n = triagem && it.n ? it.n(triagem) : 0;
+              const al = triagem && it.alerta ? it.alerta(triagem) : false;
+              return (
+                <NavLink key={it.to} to={it.to} end={it.fim}><Icon n={it.icon} /><span>{it.nome}</span>
+                  {n > 0 && <em className={`side-n ${al ? 'bad' : ''}`} title={al ? 'Há registros perto do prazo ou vencidos' : undefined}>{n > 999 ? `${(n / 1000).toFixed(1).replace('.', ',')} mil` : n}</em>}
+                </NavLink>
+              );
+            })}
+          </div>
+        ))}
         <DiscoLateral />
       </nav>
       <main>
         <Routes>
-          <Route path="/ao-vivo" element={<AoVivo />} />
-          <Route path="/registros" element={<Registros />} />
-          <Route path="/gravacoes" element={<Gravacoes />} />
-          <Route path="/dashboard" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Dashboard /></Suspense>} />
-          <Route path="/mapa" element={<Suspense fallback={<div className="empty">Carregando mapa…</div>}><Mapa /></Suspense>} />
-          <Route path="/velocidade-media" element={<Suspense fallback={<div className="empty">Carregando…</div>}><VelocidadeMedia /></Suspense>} />
-          <Route path="/trafego" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Trafego /></Suspense>} />
-          <Route path="/veiculo" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Veiculo /></Suspense>} />
-          <Route path="/veiculo/:placa" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Veiculo /></Suspense>} />
-          <Route path="/cameras" element={<Cameras />} />
-          <Route path="/analiticos" element={<Analiticos />} />
-          <Route path="/diagnostico" element={<Diagnostico />} />
-          <Route path="/log-acesso" element={<LogAcesso />} />
-          <Route path="/usuarios" element={<Usuarios />} />
-          <Route path="/integracao-prf" element={<IntegracaoPRF />} />
-          <Route path="/configuracoes" element={<Configuracoes />} />
-          <Route path="/telemetria" element={<Suspense fallback={<div className="empty">Carregando…</div>}><Telemetria /></Suspense>} />
-          <Route path="*" element={<Navigate to="/ao-vivo" replace />} />
+          <Route path="/ao-vivo" element={<Prot p="ao_vivo"><AoVivo /></Prot>} />
+          <Route path="/registros" element={<Prot p="registros"><Registros /></Prot>} />
+          <Route path="/gravacoes" element={<Prot p="gravacoes"><Gravacoes /></Prot>} />
+          <Route path="/dashboard" element={<Prot p="dashboard"><Suspense fallback={<div className="empty">Carregando…</div>}><Dashboard /></Suspense></Prot>} />
+          <Route path="/mapa" element={<Prot p="mapa"><Suspense fallback={<div className="empty">Carregando mapa…</div>}><Mapa /></Suspense></Prot>} />
+          <Route path="/velocidade-media" element={<Prot p="velocidade_media"><Suspense fallback={<div className="empty">Carregando…</div>}><VelocidadeMedia /></Suspense></Prot>} />
+          <Route path="/trafego" element={<Prot p="trafego"><Suspense fallback={<div className="empty">Carregando…</div>}><Trafego /></Suspense></Prot>} />
+          <Route path="/veiculo" element={<Prot p="veiculo"><Suspense fallback={<div className="empty">Carregando…</div>}><Veiculo /></Suspense></Prot>} />
+          <Route path="/veiculo/:placa" element={<Prot p="veiculo"><Suspense fallback={<div className="empty">Carregando…</div>}><Veiculo /></Suspense></Prot>} />
+          <Route path="/triagem" element={<Prot p="triagem_painel"><TriagemPainel /></Prot>} />
+          <Route path="/triagem/ao-vivo" element={<Prot p="triagem_aovivo" nivel="agir"><TriagemAoVivo /></Prot>} />
+          <Route path="/triagem/revisao" element={<Prot p="triagem_revisao"><TriagemRevisao /></Prot>} />
+          <Route path="/triagem/passivo" element={<Prot p="triagem_passivo"><TriagemPassivo /></Prot>} />
+          <Route path="/triagem/lotes" element={<Prot p="triagem_lotes"><TriagemLotes /></Prot>} />
+          <Route path="/triagem/regras" element={<Prot p="triagem_regras"><TriagemRegras /></Prot>} />
+          <Route path="/cameras" element={<Prot p="cameras"><Cameras /></Prot>} />
+          <Route path="/analiticos" element={<Prot p="analiticos"><Analiticos /></Prot>} />
+          <Route path="/diagnostico" element={<Prot p="diagnostico"><Diagnostico /></Prot>} />
+          <Route path="/log-acesso" element={<Prot p="log_acesso"><LogAcesso /></Prot>} />
+          <Route path="/usuarios" element={<Prot p="usuarios"><Usuarios /></Prot>} />
+          <Route path="/integracao-prf" element={<Prot p="integracao_prf" nivel="agir"><IntegracaoPRF /></Prot>} />
+          <Route path="/configuracoes" element={<Prot p="configuracoes" nivel="agir"><Configuracoes /></Prot>} />
+          <Route path="/telemetria" element={<Prot p="telemetria"><Suspense fallback={<div className="empty">Carregando…</div>}><Telemetria /></Suspense></Prot>} />
+          <Route path="*" element={<Navigate to={menuVisivel(pode, triagem)[0]?.itens[0]?.to || '/log-acesso'} replace />} />
         </Routes>
       </main>
     </div>
@@ -233,6 +313,7 @@ const TELAS = {
   '/dashboard': 'Dashboard', '/ao-vivo': 'Vídeo Ao Vivo', '/gravacoes': 'Gravações', '/registros': 'Registros', '/veiculo': 'Consulta de placa', '/mapa': 'Mapa',
   '/velocidade-media': 'Velocidade Média', '/trafego': 'Tráfego', '/cameras': 'Câmeras', '/analiticos': 'Analíticos',
   '/diagnostico': 'Diagnóstico', '/log-acesso': 'Log de Acesso', '/usuarios': 'Usuários', '/integracao-prf': 'Integração PRF', '/configuracoes': 'Configurações', '/telemetria': 'Telemetria',
+  '/triagem': 'Painel da triagem', '/triagem/ao-vivo': 'Triagem ao vivo', '/triagem/revisao': 'Revisão', '/triagem/passivo': 'Passivo', '/triagem/lotes': 'Lotes', '/triagem/regras': 'Regras e motivos',
 };
 const mbps = (b) => (b == null ? '—' : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0).replace('.', ',')} Mbps`);
 const haQuanto = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)} h ${m % 60} min`; };
@@ -279,7 +360,7 @@ function Presenca({ admin }) {
                 {!p.lista.length && <div className="muted">Ninguém.</div>}
                 {p.lista.map((u) => (
                   <div key={u.usuario} className="pres-u">
-                    <div><b>{u.nome || u.usuario}</b><small>{u.usuario}{u.perfil === 'admin' ? ' · admin' : ''} · {u.ips.join(', ')}</small></div>
+                    <div><b>{u.nome || u.usuario}</b><small>{u.usuario}{u.perfil ? ` · ${u.perfil}` : ''} · {u.ips.join(', ')}</small></div>
                     <div className="pres-u-r"><span>{u.paginas.map((x) => TELAS[x] || x).join(', ') || '—'}</span><small>{haQuanto(u.desde)}{u.abas > 1 ? ` · ${u.abas} telas` : ''}</small></div>
                   </div>
                 ))}

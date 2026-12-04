@@ -4,13 +4,26 @@
 -- =====================================================================
 
 -- ---------- Usuários e acesso ----------
+-- Perfis de acesso: o que cada perfil vê no menu e o que pode fazer (docs/TRIAGEM.md, "Perfis e menu")
+CREATE TABLE IF NOT EXISTS perfis (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  nome          VARCHAR(60)  NOT NULL UNIQUE,
+  descricao     VARCHAR(200) NULL,
+  admin         TINYINT(1)   NOT NULL DEFAULT 0,  -- 1 = tudo (inclusive editar perfis)
+  permissoes    JSON         NULL,                -- {"registros":"ver","triagem_aovivo":"agir",...}
+  sistema       TINYINT(1)   NOT NULL DEFAULT 0,  -- 1 = veio com o sistema (pode editar, não pode excluir)
+  criado_em     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  atualizado_em DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS usuarios (
   id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   usuario          VARCHAR(60)  NOT NULL UNIQUE,
   nome             VARCHAR(120) NOT NULL,
   email            VARCHAR(160) NULL,
   senha_hash       VARCHAR(100) NOT NULL,
-  perfil           ENUM('admin','operador') NOT NULL DEFAULT 'operador',
+  perfil           ENUM('admin','operador') NOT NULL DEFAULT 'operador', -- legado: vale o perfil_id
+  perfil_id        INT UNSIGNED NULL,
   ativo            TINYINT(1)   NOT NULL DEFAULT 1,
   tentativas_falha INT          NOT NULL DEFAULT 0,
   bloqueado_ate    DATETIME     NULL,
@@ -123,6 +136,20 @@ CREATE TABLE IF NOT EXISTS eventos (
   clipe            VARCHAR(200) NULL,              -- clipe de vídeo da infração (relativo a STORAGE_DIR)
   clipe_offset_s   DECIMAL(5,1) NULL,              -- segundo do clipe em que a infração acontece
   clipe_bytes      INT UNSIGNED NULL,
+  -- Triagem (docs/TRIAGEM.md): estado do registro na mesa de triagem
+  triagem          ENUM('na','fila','analise','pendente','validado','revisao','aprovado','descartado') NOT NULL DEFAULT 'na',
+  triagem_usuario_id INT UNSIGNED NULL,            -- quem está com o registro agora (em análise / em revisão)
+  triagem_origem   ENUM('aovivo','passivo') NULL,  -- de onde saiu para análise (para onde volta se for solto)
+  triagem_desde    DATETIME(3)  NULL,              -- entrada no estado atual (tempo na etapa)
+  triagem_evitar_id INT UNSIGNED NULL,             -- quem devolveu por último: não recebe de novo
+  devolucoes       SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  revisado_por     INT UNSIGNED NULL,              -- 2ª etapa
+  revisado_em      DATETIME     NULL,
+  descarte_motivo_id INT UNSIGNED NULL,
+  descarte_obs     VARCHAR(300) NULL,
+  lote_id          INT UNSIGNED NULL,
+  INDEX ix_ev_triagem (triagem, ocorrido_em),
+  INDEX ix_ev_lote (lote_id),
   INDEX ix_ev_data (ocorrido_em),
   INDEX ix_ev_camera (camera_id, ocorrido_em),
   INDEX ix_ev_placa (placa),
@@ -151,11 +178,40 @@ CREATE TABLE IF NOT EXISTS evento_log (
   acao        VARCHAR(60)  NOT NULL,
   detalhe     VARCHAR(300) NULL,
   motivo      VARCHAR(120) NULL,
+  estado_de   VARCHAR(20)  NULL,                   -- triagem: estado antes
+  estado_para VARCHAR(20)  NULL,                   -- triagem: estado depois
+  duracao_s   DECIMAL(10,1) NULL,                  -- triagem: tempo no estado anterior
   criado_em   DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   INDEX ix_evlog_evento (evento_id),
   INDEX ix_evlog_data (criado_em),
   CONSTRAINT fk_evlog_evento FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
   CONSTRAINT fk_evlog_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Triagem: motivos de descarte (lista mantida em Triagem → Regras e motivos)
+CREATE TABLE IF NOT EXISTS descarte_motivos (
+  id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  nome           VARCHAR(80)  NOT NULL,
+  grupo          ENUM('imagem','video','analitico','regra','sistema','camera','outros') NOT NULL DEFAULT 'outros',
+  erro_analitico TINYINT(1)   NOT NULL DEFAULT 0,  -- conta na taxa de acerto do analítico
+  exige_texto    TINYINT(1)   NOT NULL DEFAULT 0,  -- obriga a escrever a observação
+  ativo          TINYINT(1)   NOT NULL DEFAULT 1,
+  ordem          INT          NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Triagem: lotes de envio à PRF (um lote aberto por tipo de infração e dia; fecha na rotina da noite)
+CREATE TABLE IF NOT EXISTS lotes (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  chave           VARCHAR(30)  NOT NULL,           -- analítico (tipo de infração)
+  dia             DATE         NOT NULL,
+  status          ENUM('aberto','liberado','coletado') NOT NULL DEFAULT 'aberto',
+  qtd             INT UNSIGNED NOT NULL DEFAULT 0,
+  aberto_em       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  fechado_em      DATETIME     NULL,
+  fechado_por     VARCHAR(60)  NULL,               -- usuário ou "rotina"
+  coletado_em     DATETIME     NULL,
+  INDEX ix_lote_status (status, chave, dia),
+  INDEX ix_lote_dia (dia)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Tudo o que chega da câmera, cru (para descobrir códigos e depurar a integração)

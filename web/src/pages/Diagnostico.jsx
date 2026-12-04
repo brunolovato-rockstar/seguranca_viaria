@@ -225,8 +225,8 @@ function Sistema() {
 }
 
 export default function Diagnostico() {
-  const { user } = useApp();
-  const admin = user?.perfil === 'admin';
+  const { pode } = useApp();
+  const admin = pode('diagnostico', 'agir');
   const [tab, setTab] = useState(() => (admin ? localStorage.getItem('sv_diag_tab') || 'sistema' : 'integracao'));
   useEffect(() => { localStorage.setItem('sv_diag_tab', tab); }, [tab]);
   return (
