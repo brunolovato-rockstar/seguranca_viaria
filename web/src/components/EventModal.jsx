@@ -46,7 +46,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
   // vídeo da infração: fica pronto uns 20 s depois; até lá (ou se não sair) a aba mostra a situação
   const logClipe = ev?.log?.find((l) => l.acao === 'Clipe de vídeo gravado' || l.acao === 'Sem clipe de vídeo');
   const semClipe = !ev?.clipe_url && logClipe?.acao === 'Sem clipe de vídeo' ? logClipe.detalhe : null;
-  const gerandoClipe = !!ev && !ev.clipe_url && !logClipe && !!ev.analitico_infracao && ev.camera_id
+  const gerandoClipe = !!ev && !ev.clipe_url && !logClipe && !!ev.analitico_infracao && ev.camera_id && triagem?.regras?.clipes !== false
     && Date.now() - new Date(ev.recebido_em).getTime() < 10 * 60000;
   useEffect(() => { // garante a atualização mesmo se o aviso do WebSocket se perder
     if (!gerandoClipe) return undefined;

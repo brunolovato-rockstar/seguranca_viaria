@@ -393,6 +393,7 @@ export function prazoDe(ocorrido) {
 export const regras = () => ({
   ativa: config.triagemAtiva, etapas: config.triagemEtapas, prazo_dias: config.triagemPrazoDias,
   alertas: [config.triagemAlerta1Dias, config.triagemAlerta2Dias, config.triagemAlerta3Dias], lote_hora: config.triagemLoteHora,
+  clipes: config.clipesAtivo, // tela: sem clipe ligado, não mostra "Vídeo: gerando…"
 });
 
 /** Barra da fila: o que está esperando, quem está triando e os alertas de prazo. */

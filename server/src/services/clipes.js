@@ -133,12 +133,20 @@ function podar() {
   }
 }
 
+/** ffmpeg/ffprobe travado (arquivo ainda sendo escrito, rede) não pode segurar a fila dos clipes para sempre. */
+function limite(p, ms, nome) {
+  const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* já saiu */ } console.warn(`[clipe] ${nome} passou de ${ms / 1000} s: interrompido`); }, ms);
+  p.on('exit', () => clearTimeout(t));
+  p.on('error', () => clearTimeout(t));
+}
+
 function juntar(lista, destino) {
   const txt = `${destino}.txt`;
   fs.writeFileSync(txt, lista.map((s) => `file '${s.arq.replace(/'/g, "'\\''")}'`).join('\n'));
   return new Promise((ok, falha) => {
     const p = spawn(config.ffmpegPath, ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', txt, '-c', 'copy', '-movflags', '+faststart', destino],
       { stdio: ['ignore', 'ignore', 'pipe'] });
+    limite(p, 60000, 'juntar o clipe');
     let err = '';
     p.stderr.on('data', (d) => { err += d; });
     p.on('error', falha);
@@ -156,6 +164,7 @@ const ffprobePath = () => config.ffmpegPath.replace(/ffmpeg(\.exe)?$/i, 'ffprobe
 function duracao(arq) {
   return new Promise((ok) => {
     const p = spawn(ffprobePath(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', arq], { stdio: ['ignore', 'pipe', 'ignore'] });
+    limite(p, 10000, 'ffprobe');
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.on('error', () => ok(null));
@@ -171,6 +180,7 @@ function cinza(args) {
     const cmd = [config.ffmpegPath, '-v', 'error', ...args, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'];
     const p = process.platform === 'win32' ? spawn(cmd[0], cmd.slice(1), { stdio: ['ignore', 'pipe', 'pipe'] })
       : spawn('nice', ['-n', '19', ...cmd], { stdio: ['ignore', 'pipe', 'pipe'] });
+    limite(p, 45000, 'busca da foto no vídeo');
     const partes = [];
     let err = '';
     p.stdout.on('data', (d) => partes.push(d));
@@ -272,6 +282,11 @@ export async function agendarClipe(ev) {
   const FOLGA = aj ? 3 : 8;
   const de = centro - pre - FOLGA, ate = centro + pos + FOLGA;
   let tentativas = 0;
+  // se em 3 min nada foi registrado (algo travou no meio), o registro fica sabendo em vez de "gerando" para sempre
+  setTimeout(async () => {
+    const r = await one("SELECT COUNT(*) n FROM evento_log WHERE evento_id=? AND acao IN ('Clipe de vídeo gravado','Sem clipe de vídeo')", [ev.id]).catch(() => null);
+    if (r && !Number(r.n)) await semVideo(ev.id, 'O clipe demorou demais para ficar pronto (processamento travado no servidor)');
+  }, 180000).unref?.();
   const fazer = async () => {
     tentativas += 1;
     const lista = pedacos(a.dir, a.ms);
