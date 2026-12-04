@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
-import ImageZoom, { ZoomBox } from './ImageZoom.jsx';
+import ImageZoom, { ZoomBox, useZoom } from './ImageZoom.jsx';
 import { AN_ICON, Icon, Plate, PrfBadge, fmtD, fmtDT, fmtT, groupOf } from '../ui.jsx';
 
 const PLACA_RX = /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/;
@@ -24,9 +24,11 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
   const [edit, setEdit] = useState(null); // { placa, motivo, erro }
   const [zoom, setZoom] = useState(null); // índice da foto aberta no visualizador
   const [verVideo, setVerVideo] = useState(false);
+  const [quadro, setQuadro] = useState(null); // quadro do vídeo aberto em tela cheia
+  const clipe = useRef(null);                  // controles do vídeo (play, quadro a quadro, capturar)
 
   const load = useCallback(() => api(`/eventos/${cur}`).then(setEv).catch((e) => toast(e.message, 'bad')), [cur, toast]);
-  useEffect(() => { setEv(null); setEdit(null); setZoom(null); load(); }, [load]);
+  useEffect(() => { setEv(null); setEdit(null); setZoom(null); setQuadro(null); load(); }, [load]);
   // o clipe fica pronto alguns segundos depois da infração: atualiza quando chegar
   useEffect(() => {
     const on = (e) => { if (e.detail?.evento_id === cur) load(); };
@@ -81,7 +83,14 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
 
   useEffect(() => {
     const k = (e) => {
-      if (zoom != null || e.target.closest('input,select,textarea')) return;
+      if (zoom != null || quadro != null || e.target.closest('input,select,textarea')) return;
+      const vid = verVideo && ev?.clipe_url ? clipe.current : null;
+      if (vid) {
+        if (e.key === ' ') { e.preventDefault(); vid.alternar(); return; }
+        if (e.key === ',') { vid.passo(-1); return; }
+        if (e.key === '.') { vid.passo(1); return; }
+        if (e.key === 'z' || e.key === 'Z') { vid.capturar(); return; }
+      }
       if (e.key === 'z' || e.key === 'Z') { if (imgEvento || imgOutra) setZoom(0); return; }
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowLeft' && prev) setCur(prev);
@@ -90,7 +99,7 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [prev, next, validar, onClose, zoom, imgEvento, imgOutra]);
+  }, [prev, next, validar, onClose, zoom, quadro, verVideo, ev, imgEvento, imgOutra]);
 
   const corrigida = !!ev?.placa_ocr;
   const importado = (() => { try { const d = typeof ev?.dados === 'string' ? JSON.parse(ev.dados) : ev?.dados; return d?.importado || null; } catch { return null; } })();
@@ -137,7 +146,12 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
                   <button className={verVideo ? 'on' : ''} onClick={() => setVerVideo(true)}><Icon n="film" />Vídeo da infração</button>
                 </div>
               )}
-              {verVideo && ev.clipe_url ? <ClipeInfracao ev={ev} /> : vm ? (
+              {ev.clipe_url && (
+                <div style={{ display: verVideo ? 'block' : 'none' }}>
+                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} />
+                </div>
+              )}
+              {verVideo && ev.clipe_url ? null : vm ? (
                 <>
                   <div className="vm-res">
                     <div className="vm-res-v"><small>Velocidade média</small><b>{fmtVel(vm.velocidade)}<i>km/h</i></b><span>limite {vm.limite_kmh} km/h · <em>+{fmtVel(vm.excesso_pct)}%</em></span></div>
@@ -211,37 +225,106 @@ export default function EventModal({ id, ids = [], onClose, onChange }) {
                   </ol>
                 )}
               </div>
-              <div className="mf"><span className="sp">Use ← → para navegar · roda do mouse amplia a foto · Z tela cheia{ev.status_validacao !== 'validado' && ' · V para validar'}</span><button className="btn" onClick={onClose}>Fechar</button></div>
+              <div className="mf"><span className="sp">{verVideo && ev.clipe_url
+                ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia o vídeo · Z abre o quadro em tela cheia'
+                : 'Use ← → para navegar · roda do mouse amplia a foto · Z tela cheia'}{ev.status_validacao !== 'validado' && ' · V para validar'}</span><button className="btn" onClick={onClose}>Fechar</button></div>
             </>
           )}
         </div>
       </div>
       {zoom != null && fotos.length > 0 && <ImageZoom imagens={fotos} start={Math.min(zoom, fotos.length - 1)} onClose={() => setZoom(null)} />}
+      {quadro && <ImageZoom imagens={[quadro]} onClose={() => { URL.revokeObjectURL(quadro.src); setQuadro(null); }} />}
     </div>
   );
 }
 
-/** Clipe de vídeo gerado automaticamente em volta do momento da infração. */
-function ClipeInfracao({ ev }) {
+/** Clipe de vídeo gerado automaticamente em volta do momento da infração.
+ *  Fica montado enquanto o usuário olha as fotos: ao voltar, o vídeo está no mesmo ponto
+ *  (pausado se estava pausado). Tem zoom como as fotos e pode abrir o quadro atual em tela cheia. */
+const QUADRO_S = 1 / 30; // um quadro (os clipes são gravados a ~30 fps)
+const fmtSeg = (s) => { const m = Math.floor(s / 60); const r = s - m * 60; return `${m}:${r.toFixed(1).padStart(4, '0').replace('.', ',')}`; };
+
+function ClipeInfracao({ ev, ativo, ctl, onQuadro }) {
   const v = useRef(null);
+  const z = useZoom();
   const [t, setT] = useState(0);
   const [dur, setDur] = useState(0);
+  const [tocando, setTocando] = useState(false);
+  const [vel, setVel] = useState(1);
+  const iniciado = useRef(false); // já tocou alguma vez (autoplay só na primeira abertura)
+  const retomar = useRef(false);  // estava tocando quando o usuário foi para as fotos
   const off = Number(ev.clipe_offset_s || 0);
   const perto = t >= off - 0.5 && t <= off + 2.5;
-  const irMomento = () => { if (v.current) { v.current.currentTime = Math.max(0, off - 2); v.current.play().catch(() => {}); } };
+
+  const ir = (s) => { const el = v.current; if (!el) return; const d = el.duration || dur || 0; el.currentTime = Math.min(Math.max(0, s), d || s); setT(el.currentTime); };
+  const alternar = () => { const el = v.current; if (!el) return; if (el.paused) el.play().catch(() => {}); else el.pause(); };
+  const passo = (n) => { const el = v.current; if (!el) return; el.pause(); ir(el.currentTime + n * QUADRO_S); };
+  const irMomento = () => { ir(Math.max(0, off - 2)); v.current?.play().catch(() => {}); };
+  const capturar = () => {
+    const el = v.current;
+    if (!el || !el.videoWidth) return;
+    el.pause();
+    const c = document.createElement('canvas');
+    c.width = el.videoWidth; c.height = el.videoHeight;
+    c.getContext('2d').drawImage(el, 0, 0);
+    const label = `Quadro do vídeo da infração #${ev.id} · ${fmtSeg(el.currentTime)}`;
+    c.toBlob((b) => { if (b) onQuadro({ src: URL.createObjectURL(b), label }); }, 'image/jpeg', 0.92);
+  };
+  ctl.current = { alternar, passo, capturar };
+
+  // trocar de aba não reinicia o vídeo: pausa ao sair e, ao voltar, retoma só se estava tocando
+  useEffect(() => {
+    const el = v.current;
+    if (!el) return;
+    if (ativo) {
+      if (!iniciado.current) { iniciado.current = true; el.play().catch(() => {}); }
+      else if (retomar.current) el.play().catch(() => {});
+    } else {
+      retomar.current = !el.paused;
+      el.pause();
+    }
+  }, [ativo]);
+  useEffect(() => { if (v.current) v.current.playbackRate = vel; }, [vel]);
+
+  const clicarLinha = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (dur > 0) ir(((e.clientX - r.left) / r.width) * dur);
+  };
+
   return (
     <div className="dt-clipe">
-      <div className="dt-clipe-v">
-        <video ref={v} src={media(ev.clipe_url)} controls autoPlay muted playsInline
-          onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
-          onLoadedMetadata={(e) => setDur(e.currentTarget.duration || 0)} />
+      <div ref={z.stage} className={`dt-clipe-v zbox ${z.cursor}`} {...z.handlers}
+        onClick={(e) => { if (z.v.s === 1 && !e.target.closest('button,a')) alternar(); }}>
+        <div ref={z.content} className="zbox-in" style={z.style}>
+          <video ref={v} src={media(ev.clipe_url)} muted playsInline preload="auto"
+            onPlay={() => setTocando(true)} onPause={() => setTocando(false)}
+            onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
+            onLoadedMetadata={(e) => setDur(e.currentTarget.duration || 0)} />
+        </div>
         {perto && <span className="dt-clipe-chip">Momento da infração</span>}
+        {!tocando && t === 0 && <span className="dt-clipe-big"><Icon n="play" /></span>}
+        <div className="zbox-ctl">
+          {z.v.s > 1 ? (
+            <>
+              <span>{Math.round(z.v.s * 100)}%</span>
+              <button onClick={z.reset} title="Voltar ao tamanho original (duplo clique)">Ajustar</button>
+            </>
+          ) : <span className="hint">Role para ampliar</span>}
+          <button onClick={capturar} title="Abrir este quadro em tela cheia (Z)"><Icon n="zoom" />Quadro em tela cheia</button>
+        </div>
       </div>
       <div className="dt-clipe-b">
-        <div className="dt-clipe-tl" title="Clique para ir ao momento da infração" onClick={irMomento}>
+        <button className="btn sm icon" onClick={alternar} title={tocando ? 'Pausar (espaço)' : 'Tocar (espaço)'}><Icon n={tocando ? 'pause' : 'play'} /></button>
+        <button className="btn sm icon" onClick={() => passo(-1)} title="Quadro anterior (,)"><Icon n="chevL" /></button>
+        <button className="btn sm icon" onClick={() => passo(1)} title="Próximo quadro (.)"><Icon n="chevR" /></button>
+        <span className="dt-clipe-t">{fmtSeg(t)} / {fmtSeg(dur)}</span>
+        <div className="dt-clipe-tl" title="Clique para ir a este ponto do vídeo" onClick={clicarLinha}>
           {dur > 0 && <i className="pos" style={{ left: `${Math.min(100, (t / dur) * 100)}%` }} />}
-          {dur > 0 && <i className="mk" style={{ left: `${Math.min(100, (off / dur) * 100)}%` }} />}
+          {dur > 0 && <i className="mk" style={{ left: `${Math.min(100, (off / dur) * 100)}%` }} title="Momento da infração" />}
         </div>
+        <select className="dt-clipe-vel" value={vel} onChange={(e) => setVel(Number(e.target.value))} title="Velocidade">
+          {[0.25, 0.5, 1].map((x) => <option key={x} value={x}>{String(x).replace('.', ',')}×</option>)}
+        </select>
         <button className="btn sm" onClick={irMomento}><Icon n="live" />Ir à infração ({String(off.toFixed(1)).replace('.', ',')} s)</button>
         <a className="btn sm" href={media(ev.clipe_url)} download={`infracao_${ev.id}.mp4`}><Icon n="download" />Baixar</a>
       </div>

@@ -1065,6 +1065,15 @@ td .im .im-vid svg { width: 11px; height: 11px; }
 .dt-clipe-tl { position: relative; flex: 1; height: 14px; border-radius: 3px; background: rgba(255,255,255,.14); cursor: pointer; }
 .dt-clipe-tl .pos { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: .8; }
 .dt-clipe-tl .mk { position: absolute; top: -3px; bottom: -3px; width: 8px; margin-left: -4px; border-radius: 2px; background: #E5484D; }
+/* vídeo com zoom (mesmo gesto das fotos) e controles próprios */
+.dt-clipe-v.zbox { background: #000; }
+.dt-clipe-v .zbox-in { width: 100%; }
+.dt-clipe-v .zbox-ctl { z-index: 3; }
+.dt-clipe-big { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: rgba(0,0,0,.55); display: grid; place-items: center; pointer-events: none; }
+.dt-clipe-big svg { width: 30px; height: 30px; color: #fff; margin-left: 3px; }
+.dt-clipe-b .btn.icon { width: 30px; }
+.dt-clipe-t { flex: none; font-family: var(--fm); font-size: 12px; color: #c9d1d9; font-variant-numeric: tabular-nums; min-width: 92px; text-align: center; }
+.dt-clipe-vel { flex: none; height: 28px; font-size: 12.5px; padding: 0 6px; border-radius: 4px; background: var(--panel); border: 1px solid var(--line2); color: inherit; }
 /* Sistema → Configurações */
 .cfg-nota { margin: -4px 0 14px; font-size: 13px; color: var(--muted); }
 .cfg-nota code { font-family: var(--fm); font-size: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }

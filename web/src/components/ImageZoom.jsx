@@ -8,8 +8,9 @@ const MIN = 1, MAX = 8, STEP = 1.25;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const FIT = { s: 1, x: 0, y: 0 };
 
-/** Estado e gestos de zoom sobre um palco (stage) com um conteúdo (content) centralizado. */
-function useZoom() {
+/** Estado e gestos de zoom sobre um palco (stage) com um conteúdo (content) centralizado.
+ *  Usado nas fotos e também no vídeo da infração. */
+export function useZoom() {
   const stage = useRef(null);
   const content = useRef(null);
   const [v, setV] = useState(FIT);
