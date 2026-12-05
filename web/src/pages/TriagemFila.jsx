@@ -6,7 +6,7 @@ import { api, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
 import { AN_ICON, Head, Icon, Plate, fmtDT, groupOf } from '../ui.jsx';
 import EventModal from '../components/EventModal.jsx';
-import { AcoesTriagem, BarraFila, Cronometro, DescarteDialog, PrazoChip, useAlturaTela } from '../components/Triagem.jsx';
+import { AcoesTriagem, BarraFila, BarraMini, Cronometro, DescarteDialog, PrazoChip, useAlturaTela } from '../components/Triagem.jsx';
 
 export const TriagemPassivo = () => <Fila tipo="passivo" />;
 export const TriagemRevisao = () => <Fila tipo="revisao" />;
@@ -113,13 +113,20 @@ function Fila({ tipo }) {
 
   return (
     <>
+      {cheia ? (
+        <div className="tri-topo">
+          <b>{revisao ? 'Revisão' : 'Passivo'}</b>
+          <BarraMini />
+        </div>
+      ) : (
+        <>
       <Head crumb="Triagem" title={revisao ? 'Revisão (2ª etapa)' : 'Triagem do passivo'}>
         {lista && <span className="muted tri-resumo">{lista.total} {revisao ? 'aguardando revisão' : 'pendentes'}{lista.items[0] && <> · mais antigo de {fmtDT(lista.items[0].ocorrido_em).slice(0, 10)}</>}</span>}
-        {atual && <button className={`btn ${foco ? 'on' : ''}`} onClick={() => setFoco(!foco)} title="Registro na tela toda, sem rolar; a lista e os filtros recolhem à esquerda (F)">
-          <Icon n={foco ? 'stack' : 'zoom'} />{foco ? 'Mostrar lista' : 'Tela cheia'}<kbd>F</kbd></button>}
         {podeAgir && !atual && <button className="btn pri" disabled={ocupado || !lista?.total} onClick={() => pegar()}><Icon n="chevR" />Começar pelo mais antigo</button>}
       </Head>
       <BarraFila compacta />
+        </>
+      )}
       {revisao && lista && !cheia && (
         <div className="tri-tipos">
           <button className={!f.chaves ? 'on' : ''} onClick={() => setF({ ...f, chaves: '' })}>Todos os tipos <b>{lista.tipos.reduce((a, t) => a + t.n, 0)}</b></button>
@@ -138,6 +145,7 @@ function Fila({ tipo }) {
           </button>
         )}
         <div className="panel tri-lista">
+          {atual && <button className="tri-recolher" onClick={() => setFoco(true)} title="Recolher a lista: o registro ocupa a tela toda (F)"><Icon n="chevL" />Recolher lista</button>}
           <div className="filters">
             {!revisao && <div className="f"><label>Tipo</label><select value={f.chaves} onChange={set('chaves')}><option value="">Todos</option>{lista?.tipos.map((t) => <option key={t.chave} value={t.chave}>{t.nome || t.chave} ({t.n})</option>)}</select></div>}
             <div className="f"><label>Câmera</label><select value={f.camera} onChange={set('camera')}><option value="">Todas</option>{cams.map((c) => <option key={c.id} value={c.id}>{c.codigo}</option>)}</select></div>

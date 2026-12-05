@@ -169,6 +169,37 @@ Quando o lote fecha, o registro não muda de estado: ganha `status_prf = 'fila'`
   - O que a pessoa validou aparece apagado e não pode ser revisado por ela.
 - **Etapa única:** com 1 etapa configurada, a tela Revisão some do menu. O que estava "aguarda revisão" é aprovado na hora, com a validação da 1ª etapa.
 
+### 5.1 Conferência do veículo
+
+Na triagem, o veículo da foto tem que ser o da placa lida. A coluna à direita do registro mostra a placa (com Corrigir) e a tabela **Câmera × Cadastro**:
+
+| Linha | Câmera | Cadastro |
+| --- | --- | --- |
+| Tipo | `tipo_veiculo` | tipo / espécie |
+| Marca / modelo | `marca` + `modelo` | marca/modelo |
+| Cor | `cor_veiculo` | cor |
+| Ano · local | — | ano, município/UF |
+| Situação | — | restrição: roubo, furto, bloqueio |
+
+- **Quando bate:** ✓. **Quando diverge:** a linha fica vermelha e aparece "N dados não conferem".
+- **O que o agente faz quando diverge:**
+  - corrige a placa, se o OCR errou, e a consulta refaz sozinha com a placa nova;
+  - se não tem como corrigir, descarta com "Leitura de placa" ou "Veículo não confere com o cadastro". Este motivo é criado pelo `db-init`.
+- **Comparação:** sem acento e sem maiúsculas. Na cor, valem as 4 primeiras letras (prata = PRATA, branco = branca). Na marca, ela precisa estar contida no "marca/modelo" do cadastro.
+- **Cadastro (Renavam) ainda não ligado:** a tela mostra "Consulta ao cadastro (Renavam) ainda não ligada neste servidor" e o agente confere pela imagem.
+- **Para ligar:** configure `CADASTRO_VEICULO_URL` no `.env`.
+  - O servidor chama `GET <url>/<PLACA>`, com `Authorization: Bearer <CADASTRO_VEICULO_TOKEN>` se houver.
+  - Aceita JSON com `marca_modelo`, `cor`, `tipo`, `ano`, `municipio`, `uf`, `situacao` (ou nomes parecidos: veja `server/src/services/cadastroVeiculo.js`).
+  - A resposta fica guardada 1 h; erro não fica guardado.
+- **Rota interna:** `GET /api/triagem/veiculo/:placa`, para quem tem Registros ou qualquer tela de triagem.
+
+### 5.2 Tela cheia
+
+- **Topo:** uma linha só, com o nome da tela e os contadores da fila em chips.
+- **Lista:** abre clicando na faixa da esquerda e fecha em "Recolher lista", no topo dela. A tecla F alterna as duas coisas.
+- **Cabeçalho do registro:** tipo de infração, #id, data e prazo, com as decisões na mesma linha.
+- **Resto da altura:** a foto ou o vídeo. Em telas até 1440 px, o ícone e os atalhos dos botões somem para caber.
+
 ## 6. Descarte
 
 - Todo descarte exige um motivo ativo de `descarte_motivos`. O motivo pode exigir observação escrita (`exige_texto`).
@@ -183,6 +214,7 @@ Quando o lote fecha, o registro não muda de estado: ganha `status_prf = 'fila'`
 | Veículo oficial ou de emergência | regra | não |
 | Duplicado (mesmo veículo e infração) | sistema | não |
 | Imagem com falha (escura, borrada, corte) | câmera | não |
+| Veículo não confere com o cadastro | regra | não |
 | Outro | outros | não (exige observação) |
 
 - `erro_analitico = 1` conta na coluna **Erro do analítico** do Painel: é a taxa de acerto de cada modelo.

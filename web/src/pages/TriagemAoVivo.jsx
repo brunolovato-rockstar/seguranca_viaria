@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { useApp } from '../App.jsx';
 import { Head, Icon, fmtTempo } from '../ui.jsx';
 import EventModal from '../components/EventModal.jsx';
-import { AcoesTriagem, BarraFila, Cronometro, DescarteDialog, acoesAgente, useAgenteAoVivo, useAlturaTela } from '../components/Triagem.jsx';
+import { AcoesTriagem, BarraFila, BarraMini, Cronometro, DescarteDialog, acoesAgente, useAgenteAoVivo, useAlturaTela } from '../components/Triagem.jsx';
 
 export const STATUS_AGENTE = {
   disponivel: ['st-ok', 'Disponível'], em_analise: ['st-acc', 'Em análise'], pausa: ['st-warn', 'Em pausa'], offline: ['st-mute', 'Fora da distribuição'],
@@ -29,8 +29,8 @@ export default function TriagemAoVivo() {
           <button className={eu?.modo === 'pausa' ? 'on warn' : ''} onClick={() => modo('pausa')}><Icon n="pause" />Pausa</button>
         </div>
       </Head>
-      <BarraFila />
-      {total > 0 && <div className="tri-sessao">Nesta sessão: <b>{total}</b> triados · {sessao.validados} validados · {sessao.descartados} descartados · {sessao.devolvidos} devolvidos</div>}
+      {eu?.atual ? <div className="tri-topo sem-borda"><BarraMini />{total > 0 && <span className="muted">· nesta sessão: <b>{total}</b> triados</span>}</div> : <BarraFila />}
+      {!eu?.atual && total > 0 && <div className="tri-sessao">Nesta sessão: <b>{total}</b> triados · {sessao.validados} validados · {sessao.descartados} descartados · {sessao.devolvidos} devolvidos</div>}
       {eu?.atual ? (
         <div className="tri-reg tri-alto" ref={caixa} style={alto}>
           <EventModal id={eu.atual} embutido cheia onClose={() => {}} acoes={(

@@ -1426,3 +1426,58 @@ tr.inativo td { opacity: .55; }
 .cheia .dt-col-info .tl li { grid-template-columns: 1fr; gap: 0; }
 .cheia .dt-col-info .vm-prova { margin: 0 14px 10px; }
 @media (max-width: 1100px) { .cheia .dt-corpo { grid-template-columns: minmax(0, 1fr) 260px; } }
+/* tela cheia v2: cabeçalho e decisões numa linha só, mais altura para a foto, conferência do veículo */
+.tri-topo { display: flex; align-items: center; gap: 14px; margin: -8px 0 10px; font-size: 13px; }
+.tri-topo > b { font-size: 16px; font-weight: 600; }
+.tri-topo .sp { margin-left: auto; }
+.tri-topo.sem-borda { margin-top: -6px; }
+.tri-mini { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.tri-mini > span { padding: 2px 9px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.tri-mini > span b { color: var(--text); font-weight: 600; margin-left: 3px; }
+.tri-mini > span.warn { border-color: var(--warn); color: var(--warn); } .tri-mini > span.warn b { color: var(--warn); }
+.tri-mini > span.bad { border-color: var(--bad); color: var(--bad); } .tri-mini > span.bad b { color: var(--bad); }
+.modal.embutido.cheia { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
+.cheia > .dt-head { grid-column: 1; grid-row: 1; padding: 8px 14px; border-bottom: 1px solid var(--line); min-width: 0; }
+.cheia > .dt-head .dt-tt p { display: none; }
+.cheia > .dt-head .dt-tt h2 { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cheia > .dt-head .dt-r { align-items: center; }
+.cheia > .dt-head .dt-r > div { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.cheia > .dt-head .dt-r > div > div { margin-top: 0 !important; }
+.cheia > .tri-acoes { grid-column: 2; grid-row: 1; flex-wrap: nowrap; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel2); }
+.cheia > .tri-acoes > div { min-width: 0; flex: none; }
+.cheia > .tri-acoes > div small { display: none; }
+.cheia > .tri-acoes > div b { font-size: 13.5px; white-space: nowrap; }
+.cheia > .tri-acoes .btn.lg { height: 40px; padding: 0 14px; }
+.cheia > .dt-corpo { grid-column: 1 / -1; grid-row: 2; grid-template-columns: minmax(0, 1fr) 360px; }
+@media (max-width: 1250px) { .cheia > .dt-corpo { grid-template-columns: minmax(0, 1fr) 300px; } .cheia > .tri-acoes .btn.lg kbd { display: none; } }
+.cheia .dt-col-info > .dt-chips { order: 3; border-top: 1px solid var(--line); border-bottom: 0; }
+.cheia .dt-col-info > .tri-conf { order: 1; }
+.cheia .dt-col-info > .vm-prova { order: 2; }
+.cheia .dt-col-info > .dt-log { order: 4; }
+.tri-conf { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.tri-conf small { color: var(--muted); font-size: 12px; }
+.tri-veic table { width: 100%; border: 1px solid var(--line); border-radius: 6px; border-collapse: separate; border-spacing: 0; overflow: hidden; font-size: 13px; }
+.tri-veic th, .tri-veic td { padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: normal; background: none; }
+.tri-veic thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); background: var(--panel2); }
+.tri-veic tbody th { font-weight: 500; color: var(--muted); font-size: 12px; width: 88px; }
+.tri-veic tbody td { font-weight: 600; }
+.tri-veic tbody tr:last-child > * { border-bottom: 0; }
+.tri-veic tr.diverge td, .tri-veic tr.diverge th { background: var(--bad-bg); color: var(--bad); }
+.tri-veic svg.i { width: 15px; height: 15px; } .tri-veic svg.ok { color: var(--ok); } .tri-veic svg.bad { color: var(--bad); }
+.tri-veic tbody tr:hover td { background: none; }
+.tri-veic-nota { display: flex; gap: 6px; align-items: flex-start; margin-top: 8px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.tri-veic-nota svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+.tri-veic-nota.ok { color: var(--ok); } .tri-veic-nota.bad { color: var(--bad); }
+.cheia > .dt-head { grid-template-columns: auto minmax(0, 1fr) auto; overflow: hidden; }
+.cheia > .dt-head .dt-r { white-space: nowrap; }
+@media (max-width: 1440px) {
+  .cheia > .dt-head .dt-ic { display: none; }
+  .cheia > .dt-head .dt-tt h2 { font-size: 17px; }
+  .cheia > .tri-acoes { gap: 6px; padding: 8px 10px; }
+  .cheia > .tri-acoes .btn.lg { padding: 0 10px; font-size: 13.5px; }
+  .cheia > .tri-acoes .btn.lg kbd { display: none; }
+  .cheia > .tri-acoes .tri-crono { margin-left: 4px; }
+}
+.tri-recolher { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel2); color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.tri-recolher:hover { color: var(--blue); }
+.tri-recolher svg { width: 15px; height: 15px; }

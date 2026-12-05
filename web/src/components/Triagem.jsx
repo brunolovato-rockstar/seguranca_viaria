@@ -205,5 +205,82 @@ export function useAlturaTela(ref, ativo) {
     window.addEventListener('resize', medir);
     return () => { clearTimeout(t); window.removeEventListener('resize', medir); };
   }, [ativo, ref]);
-  return h ? { height: h, '--tri-img-h': `${h - 178}px` } : undefined;
+  return h ? { height: h, '--tri-img-h': `${h - 112}px` } : undefined;
+}
+
+// ---------- conferência do veículo: o que a câmera detectou × o cadastro (Renavam) ----------
+const TIPO_PT = { 'passenger car': 'Passeio', passengercar: 'Passeio', car: 'Passeio', motorcycle: 'Motocicleta', motorbike: 'Motocicleta', truck: 'Caminhão',
+  'large truck': 'Caminhão', bus: 'Ônibus', pickup: 'Caminhonete', 'pickup truck': 'Caminhonete', suv: 'SUV', van: 'Van' };
+const COR_PT = { white: 'Branca', black: 'Preta', silver: 'Prata', gray: 'Cinza', grey: 'Cinza', red: 'Vermelha', blue: 'Azul', green: 'Verde', yellow: 'Amarela',
+  brown: 'Marrom', orange: 'Laranja', purple: 'Roxa', pink: 'Rosa', gold: 'Dourada', beige: 'Bege' };
+const pt = (m, v) => (v ? m[String(v).trim().toLowerCase()] || v : null);
+const sem = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/** Bate? true / false / null (sem dado para comparar). Cor no feminino/masculino, marca contida no "marca/modelo" do cadastro. */
+function bate(campo, det, cad) {
+  if (!det || !cad) return null;
+  const a = sem(det), b = sem(cad);
+  if (campo === 'cor') return a.slice(0, 4) === b.slice(0, 4);
+  if (campo === 'marca') return b.includes(a) || a.includes(b.split(/[ /]/)[0]);
+  return a === b || b.includes(a) || a.includes(b);
+}
+
+/** Placa + tabela "Câmera × Cadastro": na triagem o veículo da foto tem que ser o da placa. */
+export function ConferenciaVeiculo({ ev, vm }) {
+  const [cad, setCad] = useState(null);
+  useEffect(() => {
+    setCad(null);
+    if (!ev?.placa) return undefined;
+    let vivo = true;
+    api(`/triagem/veiculo/${encodeURIComponent(ev.placa)}`).then((r) => vivo && setCad(r)).catch((e) => vivo && setCad({ disponivel: false, motivo: e.message }));
+    return () => { vivo = false; };
+  }, [ev?.placa]);
+  const c = cad?.disponivel ? cad : null;
+  const linhas = [
+    ['Tipo', pt(TIPO_PT, ev.tipo_veiculo), c?.tipo, 'tipo'],
+    ['Marca / modelo', [ev.marca, ev.modelo].filter(Boolean).join(' ') || null, c?.marca_modelo, 'marca'],
+    ['Cor', pt(COR_PT, ev.cor_veiculo), c?.cor, 'cor'],
+  ];
+  const vel = vm ? `${Number(vm.velocidade).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km/h (média)` : ev.velocidade != null ? `${ev.velocidade} km/h` : null;
+  const divergencias = c ? linhas.filter(([, d, k, campo]) => bate(campo, d, k) === false).length : 0;
+  return (
+    <div className="tri-veic">
+      <table>
+        <thead><tr><th /><th>Câmera</th><th>Cadastro{c?.fonte ? ` (${c.fonte})` : ''}</th><th /></tr></thead>
+        <tbody>
+          {linhas.map(([nome, d, k, campo]) => {
+            const ok = c ? bate(campo, d, k) : null;
+            return (
+              <tr key={nome} className={ok === false ? 'diverge' : ''}>
+                <th>{nome}</th><td>{d || <span className="muted">—</span>}</td><td>{c ? (k || <span className="muted">—</span>) : <span className="muted">—</span>}</td>
+                <td>{ok === true ? <Icon n="check" className="i ok" /> : ok === false ? <Icon n="x" className="i bad" /> : null}</td>
+              </tr>
+            );
+          })}
+          {c && (c.ano || c.municipio) && <tr><th>Ano · local</th><td className="muted">—</td><td>{[c.ano, [c.municipio, c.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ')}</td><td /></tr>}
+          {c?.situacao && <tr className={/roubo|furto|restri|clonad|bloque/i.test(c.situacao) && !/^\s*(sem|nenhuma)\b/i.test(c.situacao) ? 'diverge' : ''}><th>Situação</th><td className="muted">—</td><td>{c.situacao}</td><td /></tr>}
+          {vel && <tr><th>Velocidade</th><td>{vel}</td><td /><td /></tr>}
+        </tbody>
+      </table>
+      {!ev.placa ? <div className="tri-veic-nota">Placa não lida: informe a placa para conferir o veículo.</div>
+        : !cad ? <div className="tri-veic-nota">Consultando o cadastro…</div>
+          : !c ? <div className="tri-veic-nota"><Icon n="info" /><span>{cad.motivo || 'Cadastro indisponível'}. Confira o veículo pela imagem.</span></div>
+            : divergencias ? <div className="tri-veic-nota bad"><Icon n="x" /><span><b>{divergencias} {divergencias === 1 ? 'dado não confere' : 'dados não conferem'}</b> com o cadastro. Confira a placa: corrija se o OCR errou, ou descarte com "Leitura de placa" ou "Veículo não confere com o cadastro".</span></div>
+              : <div className="tri-veic-nota ok"><Icon n="check" /><span>Veículo confere com o cadastro da placa.</span></div>}
+    </div>
+  );
+}
+
+/** Barra da fila em uma linha (tela cheia). */
+export function BarraMini() {
+  const { triagem: b } = useApp();
+  if (!b) return null;
+  const al = b.alertas;
+  return (
+    <span className="tri-mini">
+      <span>Fila <b>{b.fila}</b></span><span>Em análise <b>{b.analise + b.analise_passivo}</b></span>
+      <span>Agentes <b>{b.agentes.online}</b></span><span>Passivo <b>{b.pendente}</b></span>
+      {b.regras.etapas >= 2 && <span>Revisão <b>{b.validado + b.revisao}</b></span>}
+      <span className={al.vencidos || al.a3 ? 'bad' : al.a1 || al.a2 ? 'warn' : ''}>Prazo <b>{al.vencidos ? `${al.vencidos} vencidos` : al.a3 ? `${al.a3} > ${b.regras.alertas[2]}d` : al.a1 ? `${al.a1} > ${b.regras.alertas[0]}d` : 'em dia'}</b></span>
+    </span>
+  );
 }

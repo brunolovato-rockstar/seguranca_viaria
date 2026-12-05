@@ -122,6 +122,11 @@ if (triagemNova) { // registros que já existiam: aguardando vão para o passivo
   }
 }
 
+{ // motivo novo: conferência do veículo com o cadastro (Renavam)
+  const [[v]] = await conn.query("SELECT COUNT(*) n FROM descarte_motivos WHERE nome='Veículo não confere com o cadastro'");
+  if (!v.n) { await conn.query("INSERT INTO descarte_motivos (nome, grupo, erro_analitico, exige_texto, ordem) VALUES ('Veículo não confere com o cadastro', 'regra', 0, 0, 25)"); console.log('→ Motivo "Veículo não confere com o cadastro" criado'); }
+}
+
 console.log('→ Analíticos e códigos (db/seed.sql)');
 await conn.query(fs.readFileSync(path.join(dbDir, 'seed.sql'), 'utf8'));
 

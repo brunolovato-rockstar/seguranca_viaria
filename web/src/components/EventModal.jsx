@@ -6,7 +6,7 @@ import { api, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
 import ImageZoom, { ZoomBox, useZoom } from './ImageZoom.jsx';
 import { AN_ICON, Icon, Plate, PrfBadge, TriBadge, fmtD, fmtDT, fmtT, groupOf } from '../ui.jsx';
-import { PrazoChip } from './Triagem.jsx';
+import { ConferenciaVeiculo, PrazoChip } from './Triagem.jsx';
 
 const PLACA_RX = /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/;
 const MOTIVOS = ['Leitura OCR incorreta', 'Placa não lida pela câmera', 'Caractere ilegível', 'Outro'];
@@ -236,7 +236,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                 <div className="vm-prova"><Icon n="avgspeed" /><span>Esta passagem foi usada como prova da infração de <b>velocidade média #{provaDe}</b>.</span>
                   <button className="btn sm" onClick={() => setCur(provaDe)}>Abrir infração<Icon n="chevR" /></button></div>
               )}
-              <div className="kv">
+              <div className="tri-conf">
                 <div>
                   {edit ? (
                     <>
@@ -257,10 +257,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                     </>
                   )}
                 </div>
-                <div><small>Veículo</small><b>{ev.tipo_veiculo || '—'}</b></div>
-                <div><small>Marca</small><b>{ev.marca || '—'}</b></div>
-                <div><small>Cor</small><b>{ev.cor_veiculo || '—'}</b></div>
-                <div><small>{vm ? 'Velocidade média' : 'Velocidade'}</small><b>{vm ? `${fmtVel(vm.velocidade)} km/h` : ev.velocidade != null ? `${ev.velocidade} km/h` : '—'}</b></div>
+                <ConferenciaVeiculo ev={ev} vm={vm} />
               </div>
               <div className="dt-log">
                 <button className="dt-log-h" onClick={() => setShowLog(!showLog)}><Icon n="history" />Histórico de alterações<span className="cnt">{ev.log?.length || 0}</span><Icon n="down" style={{ marginLeft: 'auto', transform: showLog ? 'rotate(180deg)' : 'none' }} /></button>

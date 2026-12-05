@@ -6,6 +6,7 @@ import { exige, pode } from '../auth.js';
 import { config } from '../config.js';
 import * as T from '../services/triagem.js';
 import { listarConfiguracoes, alterarConfiguracao, restaurarConfiguracao } from '../services/configuracoes.js';
+import { consultarVeiculo } from '../services/cadastroVeiculo.js';
 
 export const triagemRouter = express.Router();
 
@@ -40,6 +41,11 @@ triagemRouter.post('/soltar', envolve(async (req, res) => {
   const tipo = ['revisao', 'aovivo'].includes(req.body?.tipo) ? req.body.tipo : 'passivo';
   await T.soltar(req.user, tipo);
   res.json({ ok: true });
+}));
+
+// Conferência do veículo: cadastro (Renavam) da placa, para comparar com o que a câmera detectou
+triagemRouter.get('/veiculo/:placa', exige(['registros', 'triagem_aovivo', 'triagem_passivo', 'triagem_revisao']), envolve(async (req, res) => {
+  res.json(await consultarVeiculo(req.params.placa));
 }));
 
 // ---------- listas ----------
