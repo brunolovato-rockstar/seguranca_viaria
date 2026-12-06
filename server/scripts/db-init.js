@@ -99,6 +99,7 @@ await addCol('eventos', 'lote_id', 'INT UNSIGNED NULL');
 await addCol('evento_log', 'estado_de', 'VARCHAR(20) NULL');
 await addCol('evento_log', 'estado_para', 'VARCHAR(20) NULL');
 await addCol('evento_log', 'duracao_s', 'DECIMAL(10,1) NULL');
+await addCol('evento_imagens', 'tarjas', 'JSON NULL'); // áreas ocultadas na imagem (motorista, passageiros)
 for (const [ix, def] of [['ix_ev_triagem', '(triagem, ocorrido_em)'], ['ix_ev_lote', '(lote_id)']]) {
   const [[c]] = await conn.query("SELECT COUNT(*) n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=? AND TABLE_NAME='eventos' AND INDEX_NAME=?", [name, ix]);
   if (!c.n) { await conn.query(`ALTER TABLE eventos ADD INDEX ${ix} ${def}`); console.log(`→ Índice eventos.${ix} criado`); }

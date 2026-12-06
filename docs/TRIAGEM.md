@@ -302,7 +302,41 @@ As métricas do Painel saem só da trilha, sem cronômetro à parte:
 
 Com "Painel da triagem" no nível **ver**, a pessoa vê só os próprios números; no nível **agir**, vê a equipe toda.
 
-## 10. Perfis e menu
+## 10. Imagem: ajuste e áreas ocultadas
+
+Na tela do registro (ao vivo, passivo, revisão e Registros) a barra sobre a foto tem duas ferramentas.
+
+**Ajustar imagem** serve para enxergar melhor (noite, contraluz, para-brisa escuro).
+
+- Atalhos: Normal, Noite, Contraluz, Realçar.
+- Controles: brilho, contraste e cor (30–300 %), mais nitidez, que realça bordas e placa.
+- Na tela cheia da triagem abre como painel à esquerda, na faixa preta que sobra ao lado da foto (a foto é limitada pela altura, então não encolhe). No registro comum (Registros) vira uma faixa logo abaixo da barra. Nunca fica por cima da foto.
+- Vale só na tela de quem ajustou, como filtro do navegador. Fica guardado no navegador (`sv_img_ajuste`) para os próximos registros. Também vale para o vídeo e para a tela cheia.
+- Não altera a foto original nem a que vai para a PRF.
+
+**Ocultar área** (tecla `O`) borra o motorista ou o passageiro.
+
+- O agente arrasta um retângulo sobre a foto; funciona também com zoom. O ✕ remove a área; **Concluir** sai do modo.
+- Quem pode: quem tem Registros · agir, ou o agente que está com o registro na triagem.
+- As áreas ficam em `evento_imagens.tarjas` (JSON `[{x,y,w,h}]`, frações de 0 a 1 da foto), no máximo 30 por foto. **O arquivo original nunca muda.**
+- Cada alteração entra na trilha do registro como "Áreas ocultadas na foto".
+- Na tela, a área aparece borrada para todos.
+
+**Envio à PRF.** Com a flag `triagemTarjaPrf` ligada (padrão), a API da PRF (`GET /api/prf/v1/registros/:id/imagens/:n.jpg`) entrega uma cópia da foto com as áreas borradas.
+
+- A cópia é gerada com ffmpeg (`crop` + `boxblur` + `overlay`) e guardada em `storage/cache/tarjas/<id>-<hash>.jpg`. Ela se refaz sozinha quando as áreas mudam.
+- Se a cópia falhar, a API responde **503**, sem cair para a original, para nunca vazar o rosto. A PRF tenta de novo.
+- Com a flag desligada, a PRF recebe a original e as áreas valem só na tela.
+- O **vídeo** do clipe não é borrado.
+
+| Peça | Arquivo |
+| --- | --- |
+| Rota `PUT /api/eventos/:id/imagens/:img/tarjas {tarjas}` | `server/src/routes/eventos.js` |
+| Normalização e cópia borrada | `server/src/services/tarjas.js` (`limparTarjas`, `fotoComTarjas`) |
+| Entrega à PRF | `server/src/routes/prf.js` |
+| Barra, atalhos e desenho | `web/src/components/EventModal.jsx` (`FerramentasImagem`), `ImageZoom.jsx` (`Tarjas`, `useDesenho`) |
+
+## 11. Perfis e menu
 
 - O perfil decide quais telas aparecem no menu e o que a pessoa pode fazer em cada uma.
 - A mesma regra vale no servidor: sem o item no perfil, a API responde **403**.
@@ -345,7 +379,7 @@ Perfis que vêm com o sistema (`PERFIS_PADRAO`, criados pelo `db-init` só se n�
 - **Agente e revisor:** a mesma pessoa pode ter os dois, mas não revisa o que ela mesma validou.
 - **Bancos antigos:** o `db-init` liga os usuários aos perfis; `admin` vira Administrador e `operador` vira Operador. A coluna `usuarios.perfil` (admin/operador) é legado e acompanha o perfil.
 
-## 11. Configurações
+## 12. Configurações
 
 Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Sistema → Configurações. O padrão vem do `server/.env`.
 
@@ -356,8 +390,9 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | `triagemPrazoDias` | `TRIAGEM_PRAZO_DIAS` | 25 | Prazo da infração até a notificação |
 | `triagemAlerta1Dias` / `2` / `3` | `TRIAGEM_ALERTA1_DIAS` … | 15 / 20 / 23 | 0 = sem o alerta |
 | `triagemLoteHora` | `TRIAGEM_LOTE_HORA` | 23 | Hora da rotina da noite; 0 = meia-noite |
+| `triagemTarjaPrf` | `TRIAGEM_TARJA_PRF=0` desliga | ligada | Envia à PRF as fotos com as áreas ocultadas (seção 10) |
 
-## 12. Onde está no código
+## 13. Onde está no código
 
 | Parte | Arquivo |
 | --- | --- |
@@ -392,7 +427,7 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | `GET /motivos` · `POST/PUT /motivos` | logado / Regras · agir |
 | `GET/PUT/DELETE /regras/:chave` | Regras · ver / agir |
 
-## 13. Mudanças comuns
+## 14. Mudanças comuns
 
 | Mudança | O que fazer |
 | --- | --- |
@@ -405,7 +440,7 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | Nova tela no menu com permissão | Item em `ITENS` (`permissoes.js`), entrada em `MENU` (`App.jsx`), `exige()` na rota do servidor |
 | Novo perfil padrão | `PERFIS_PADRAO` (só vale para banco novo; nos existentes, crie pela tela) |
 
-## 14. Teste rápido (roteiro)
+## 15. Teste rápido (roteiro)
 
 1. Rode `npm run db:init` e reinicie o servidor. O log mostra `[triagem] ligada · 2 etapa(s) …`.
 2. Em Usuários e perfis, crie `agente1` (Agente), `rev1` (Revisor) e `sup1` (Supervisor de triagem).

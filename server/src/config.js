@@ -50,4 +50,5 @@ export const config = {
   triagemAlerta2Dias: Math.max(0, Number(process.env.TRIAGEM_ALERTA2_DIAS ?? 20)),
   triagemAlerta3Dias: Math.max(0, Number(process.env.TRIAGEM_ALERTA3_DIAS ?? 23)),
   triagemLoteHora: Math.min(23, Math.max(0, Number(process.env.TRIAGEM_LOTE_HORA ?? 23))), // rotina da noite: fecha e libera os lotes
+  triagemTarjaPrf: process.env.TRIAGEM_TARJA_PRF !== '0', // a API da PRF entrega as fotos com as áreas ocultadas na triagem já borradas
 };

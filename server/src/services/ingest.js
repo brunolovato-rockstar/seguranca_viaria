@@ -153,11 +153,13 @@ export const EVENT_SELECT = `
 
 export async function attachImages(rows) {
   if (!rows.length) return rows;
-  const imgs = await q(`SELECT evento_id, tipo, caminho FROM evento_imagens WHERE evento_id IN (${rows.map(() => '?').join(',')}) ORDER BY id`, rows.map((r) => r.id));
+  const imgs = await q(`SELECT id, evento_id, tipo, caminho, tarjas FROM evento_imagens WHERE evento_id IN (${rows.map(() => '?').join(',')}) ORDER BY id`, rows.map((r) => r.id));
   const by = new Map();
   for (const i of imgs) {
     if (!by.has(i.evento_id)) by.set(i.evento_id, []);
-    by.get(i.evento_id).push({ tipo: i.tipo, url: '/media/' + i.caminho });
+    let tarjas = i.tarjas;
+    if (typeof tarjas === 'string') { try { tarjas = JSON.parse(tarjas); } catch { tarjas = null; } }
+    by.get(i.evento_id).push({ id: i.id, tipo: i.tipo, url: '/media/' + i.caminho, tarjas: Array.isArray(tarjas) ? tarjas : [] });
   }
   for (const r of rows) { r.imagens = by.get(r.id) || []; r.clipe_url = r.clipe ? `/media/${r.clipe}` : null; }
   return rows;

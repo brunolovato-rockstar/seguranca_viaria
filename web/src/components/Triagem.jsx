@@ -205,15 +205,18 @@ export function useAlturaTela(ref, ativo) {
     window.addEventListener('resize', medir);
     return () => { clearTimeout(t); window.removeEventListener('resize', medir); };
   }, [ativo, ref]);
-  return h ? { height: h, '--tri-img-h': `${h - 112}px` } : undefined;
+  return h ? { height: h, '--tri-img-h': `${h - 130}px` } : undefined;
 }
 
 // ---------- conferência do veículo: o que a câmera detectou × o cadastro (Renavam) ----------
-const TIPO_PT = { 'passenger car': 'Passeio', passengercar: 'Passeio', car: 'Passeio', motorcycle: 'Motocicleta', motorbike: 'Motocicleta', truck: 'Caminhão',
-  'large truck': 'Caminhão', bus: 'Ônibus', pickup: 'Caminhonete', 'pickup truck': 'Caminhonete', suv: 'SUV', van: 'Van' };
+// nomes da câmera (Dahua e outras, em inglês, com ou sem espaço) → português; a chave é só letras minúsculas
+const TIPO_PT = { car: 'Passeio', passengercar: 'Passeio', smallpassengercar: 'Passeio', midpassengercar: 'Passeio', sedan: 'Passeio', hatchback: 'Passeio',
+  mpv: 'Passeio (minivan)', suv: 'SUV', largepassengercar: 'Ônibus / micro-ônibus', bus: 'Ônibus', minibus: 'Micro-ônibus', pickup: 'Caminhonete', pickuptruck: 'Caminhonete',
+  van: 'Van', minivan: 'Van', lighttruck: 'Caminhão leve', smalltruck: 'Caminhão leve', midtruck: 'Caminhão', truck: 'Caminhão', largetruck: 'Caminhão pesado',
+  heavytruck: 'Caminhão pesado', oiltanktruck: 'Caminhão-tanque', tankcar: 'Caminhão-tanque', motorcycle: 'Motocicleta', motorbike: 'Motocicleta', nonmotor: 'Não motorizado' };
 const COR_PT = { white: 'Branca', black: 'Preta', silver: 'Prata', gray: 'Cinza', grey: 'Cinza', red: 'Vermelha', blue: 'Azul', green: 'Verde', yellow: 'Amarela',
   brown: 'Marrom', orange: 'Laranja', purple: 'Roxa', pink: 'Rosa', gold: 'Dourada', beige: 'Bege' };
-const pt = (m, v) => (v ? m[String(v).trim().toLowerCase()] || v : null);
+const pt = (m, v) => (v ? m[String(v).toLowerCase().replace(/[^a-z]/g, '')] || m[String(v).trim().toLowerCase()] || v : null);
 const sem = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 /** Bate? true / false / null (sem dado para comparar). Cor no feminino/masculino, marca contida no "marca/modelo" do cadastro. */
 function bate(campo, det, cad) {

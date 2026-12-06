@@ -43,6 +43,8 @@ export const DEFS = [
   { grupo: 'triagem', chave: 'triagemAlerta1Dias', tipo: 'int', min: 0, max: 365, unidade: 'dias', nome: 'Alerta 1: registro com mais de', desc: '0 = sem este alerta.', depende: 'triagemAtiva' },
   { grupo: 'triagem', chave: 'triagemAlerta2Dias', tipo: 'int', min: 0, max: 365, unidade: 'dias', nome: 'Alerta 2: registro com mais de', depende: 'triagemAtiva' },
   { grupo: 'triagem', chave: 'triagemAlerta3Dias', tipo: 'int', min: 0, max: 365, unidade: 'dias', nome: 'Alerta 3: registro com mais de', depende: 'triagemAtiva' },
+  { grupo: 'triagem', chave: 'triagemTarjaPrf', tipo: 'bool', nome: 'Enviar à PRF as fotos com as áreas ocultadas',
+    desc: 'Ligado, a foto que a PRF baixa pela API sai com as áreas que o agente ocultou (motorista, passageiros) borradas. O arquivo original continua guardado sem alteração. O vídeo não é borrado.', depende: 'triagemAtiva' },
   { grupo: 'triagem', chave: 'triagemLoteHora', tipo: 'int', min: 0, max: 23, unidade: 'h', nome: 'Hora da rotina da noite (fecha os lotes do dia)',
     desc: 'Nesta hora os lotes abertos fecham e ficam liberados para a PRF. O que for aprovado depois entra no lote do dia seguinte.', depende: 'triagemAtiva' },
 ];

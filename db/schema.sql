@@ -166,6 +166,7 @@ CREATE TABLE IF NOT EXISTS evento_imagens (
   tipo      ENUM('evento','placa','veiculo','composta','rosto','outro') NOT NULL DEFAULT 'evento',
   caminho   VARCHAR(300) NOT NULL,                 -- relativo a STORAGE_DIR
   bytes     INT          NULL,
+  tarjas    JSON         NULL,                     -- áreas ocultadas (borradas) na tela e no envio à PRF: [{x,y,w,h}] de 0 a 1; o arquivo original não muda
   CONSTRAINT fk_img_evento FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

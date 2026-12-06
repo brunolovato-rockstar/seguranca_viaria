@@ -67,6 +67,7 @@ const P = {
   x: <path d="M6 6l12 12M18 6L6 18" />,
   skip: <path d="M5 5l9 7-9 7zM18 5v14" />,
   timer: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></>,
+  oculto: <><path d="M2 12s3.5-7 10-7c2 0 3.7.6 5.1 1.6M22 12s-3.5 7-10 7c-2 0-3.7-.6-5.1-1.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /><path d="M3 3l18 18" /></>,
   reopen: <><path d="M4 12a8 8 0 1 0 2.4-5.7" /><path d="M4 4v5h5" /></>,
 };
 export const Icon = ({ n, ...p }) => <svg className="i" viewBox="0 0 24 24" {...p}>{P[n] || P.ai}</svg>;

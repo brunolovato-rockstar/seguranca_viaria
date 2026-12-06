@@ -68,6 +68,19 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
   // placa e marca do vídeo: quem tem Registros "agir" ou quem está com o registro na triagem
   const podeAlterar = pode('registros', 'agir') || (ev && ev.triagem_usuario_id === user.id);
 
+  // ajuste da imagem (brilho, contraste…): só na tela, fica guardado no navegador para os próximos registros
+  const [ajuste, setAjusteSt] = useState(() => { try { return { ...AJUSTE0, ...JSON.parse(localStorage.getItem('sv_img_ajuste') || '{}') }; } catch { return AJUSTE0; } });
+  const setAjuste = (a) => { setAjusteSt(a); try { localStorage.setItem('sv_img_ajuste', JSON.stringify(a)); } catch { /* ok */ } };
+  const filtro = filtroDe(ajuste);
+  // áreas ocultadas (motorista, passageiros): o original não muda; a PRF recebe borrado se a regra estiver ligada
+  const [desenhar, setDesenhar] = useState(false);
+  useEffect(() => { setDesenhar(false); }, [cur]);
+  const nTarjas = (ev?.imagens || []).reduce((n, i) => n + (i.tarjas?.length || 0), 0);
+  const mudarTarjas = async (img, lista) => {
+    setEv((e) => ({ ...e, imagens: e.imagens.map((i) => (i.id === img.id ? { ...i, tarjas: lista } : i)) }));
+    try { setEv(await api(`/eventos/${ev.id}/imagens/${img.id}/tarjas`, { method: 'PUT', body: { tarjas: lista } })); } catch (e) { toast(e.message, 'bad'); load(); }
+  };
+
   const validar = useCallback(async () => {
     if (!ev || ev.status_validacao === 'validado' || triagemAtiva || !pode('registros', 'agir')) return;
     try {
@@ -114,11 +127,11 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
   const vm = ev?.chave === 'vel_media' ? dados.vel_media : null; // infração de velocidade média: entrada + saída
   const provaDe = dados.prova_de || null;                         // passagem usada como prova de uma infração
   const fotos = vm ? [
-    vm.entrada.imagens[0] && { src: media(vm.entrada.imagens[0]), label: `Entrada (A) · ${vm.entrada.camera_codigo} · ${fmtT(vm.entrada.em)}` },
-    vm.saida.imagens[0] && { src: media(vm.saida.imagens[0]), label: `Saída (B) · ${vm.saida.camera_codigo} · ${fmtT(vm.saida.em)}` },
+    vm.entrada.imagens[0] && { filtro, src: media(vm.entrada.imagens[0]), label: `Entrada (A) · ${vm.entrada.camera_codigo} · ${fmtT(vm.entrada.em)}` },
+    vm.saida.imagens[0] && { filtro, src: media(vm.saida.imagens[0]), label: `Saída (B) · ${vm.saida.camera_codigo} · ${fmtT(vm.saida.em)}` },
   ].filter(Boolean) : [
-    imgEvento && { src: media(imgEvento.url), label: lblEvento, bbox: bboxStyle && { ...bboxStyle, borderColor: g.c } },
-    imgOutra && { src: media(imgOutra.url), label: lblOutra },
+    imgEvento && { src: media(imgEvento.url), label: lblEvento, bbox: bboxStyle && { ...bboxStyle, borderColor: g.c }, filtro, tarjas: imgEvento.tarjas },
+    imgOutra && { src: media(imgOutra.url), label: lblOutra, filtro, tarjas: imgOutra.tarjas },
   ].filter(Boolean);
 
   useEffect(() => {
@@ -133,6 +146,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
         if (e.key === 'm' || e.key === 'M') { vid.marcar(); return; }
       }
       if (e.key === 'z' || e.key === 'Z') { if (imgEvento || imgOutra) setZoom(0); return; }
+      if ((e.key === 'o' || e.key === 'O') && podeAlterar && !vm) { setVerVideo(false); setDesenhar((x) => !x); return; }
       if (embutido) return; // na triagem, as outras teclas são das decisões (AcoesTriagem)
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowLeft' && prev) setCur(prev);
@@ -141,7 +155,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [prev, next, validar, onClose, zoom, quadro, verVideo, ev, imgEvento, imgOutra, embutido]);
+  }, [prev, next, validar, onClose, zoom, quadro, verVideo, ev, imgEvento, imgOutra, embutido, podeAlterar, vm]);
 
   const corrigida = !!ev?.placa_ocr;
   const importado = (() => { try { const d = typeof ev?.dados === 'string' ? JSON.parse(ev.dados) : ev?.dados; return d?.importado || null; } catch { return null; } })();
@@ -149,6 +163,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
 
   const corpo = (
         <div className={`modal ${embutido ? 'embutido' : ''} ${cheia ? 'cheia' : ''}`}>
+          <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true"><filter id="sv-nitidez"><feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true" /></filter></svg>
           {!ev ? <div className="empty">Carregando…</div> : (
             <>
               <div className="dt-head" style={{ '--gc': g.c, '--gbg': g.bg }}>
@@ -172,18 +187,23 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
               {cheia ? (
                 <div className="dt-corpo">
                   <div className="dt-col-midia">
-              {(ev.clipe_url || gerandoClipe || semClipe) && (
+              {(ev.clipe_url || gerandoClipe || semClipe || fotos.length > 0) && (
                 <div className="dt-midia">
-                  <button className={!verVideo ? 'on' : ''} onClick={() => setVerVideo(false)}><Icon n="records" />Fotos</button>
-                  {ev.clipe_url ? <button className={verVideo ? 'on' : ''} onClick={() => setVerVideo(true)}><Icon n="film" />Vídeo da infração</button>
-                    : gerandoClipe ? <button disabled title="O clipe fica pronto alguns segundos depois da infração e aparece aqui sozinho"><Icon n="film" />Vídeo: gerando…</button>
-                      : <button disabled className="sem" title={semClipe}><Icon n="film" />Sem vídeo</button>}
+                  {(ev.clipe_url || gerandoClipe || semClipe) && <>
+                    <button className={!verVideo ? 'on' : ''} onClick={() => setVerVideo(false)}><Icon n="records" />Fotos</button>
+                    {ev.clipe_url ? <button className={verVideo ? 'on' : ''} onClick={() => setVerVideo(true)}><Icon n="film" />Vídeo da infração</button>
+                      : gerandoClipe ? <button disabled title="O clipe fica pronto alguns segundos depois da infração e aparece aqui sozinho"><Icon n="film" />Vídeo: gerando…</button>
+                        : <button disabled className="sem" title={semClipe}><Icon n="film" />Sem vídeo</button>}
+                  </>}
                   {semClipe && <span className="dt-midia-motivo">{semClipe}</span>}
+                  <span className="dt-midia-sp" />
+                  <FerramentasImagem ajuste={ajuste} setAjuste={setAjuste} desenhar={desenhar} setDesenhar={setDesenhar}
+                    podeOcultar={podeAlterar && !vm && !(verVideo && ev.clipe_url)} nTarjas={nTarjas} />
                 </div>
               )}
               {ev.clipe_url && (
                 <div className="dt-clipe-wrap" style={verVideo ? undefined : { display: 'none' }}>
-                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} />
+                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} filtro={filtro} />
                 </div>
               )}
               {verVideo && ev.clipe_url ? null : vm ? (
@@ -201,7 +221,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                       <div key={k} className="vm-pt-col">
                         <div className="vm-pt-h"><span className="vm-pt">{k}</span><b>{nome}</b><span className="muted">{p.camera_codigo} · {fmtD(p.em)} {fmtT(p.em)}{p.faixa != null && ` · faixa ${p.faixa}`}</span>
                           <button className="btn sm" onClick={() => setCur(p.evento_id)} title="Abrir o registro LPR desta passagem">Registro #{p.evento_id}<Icon n="chevR" /></button></div>
-                        {p.imagens[0] ? <ZoomBox src={media(p.imagens[0])} alt={nome} onFull={() => setZoom(i)} /> : <span className="noimg">Sem imagem</span>}
+                        {p.imagens[0] ? <ZoomBox src={media(p.imagens[0])} alt={nome} filtro={filtro} onFull={() => setZoom(i)} /> : <span className="noimg">Sem imagem</span>}
                         <div className="vm-pt-pl"><Plate p={p.placa} />{p.confianca != null && <span className="muted">{p.confianca}%</span>}</div>
                       </div>
                     ))}
@@ -211,12 +231,16 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
               <div className={`dt-imgs ${imgOutra ? '' : 'one'}`}>
                 <div className="cap"><i>{lblEvento}</i>
                   {imgEvento ? (
-                    <ZoomBox src={media(imgEvento.url)} alt={lblEvento} bbox={bboxStyle && { ...bboxStyle, borderColor: g.c }} onFull={() => setZoom(0)} />
+                    <ZoomBox src={media(imgEvento.url)} alt={lblEvento} bbox={bboxStyle && { ...bboxStyle, borderColor: g.c }} onFull={() => setZoom(0)}
+                      filtro={filtro} tarjas={imgEvento.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgEvento, [...(imgEvento.tarjas || []), r])}
+                      onRemoverTarja={(i) => mudarTarjas(imgEvento, imgEvento.tarjas.filter((_, j) => j !== i))} />
                   ) : <span className="noimg">Sem imagem neste evento</span>}
                 </div>
                 {imgOutra && (
                   <div className="cap"><i>{lblOutra}</i>
-                    <ZoomBox src={media(imgOutra.url)} alt={lblOutra} onFull={() => setZoom(imgEvento ? 1 : 0)} />
+                    <ZoomBox src={media(imgOutra.url)} alt={lblOutra} onFull={() => setZoom(imgEvento ? 1 : 0)}
+                      filtro={filtro} tarjas={imgOutra.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgOutra, [...(imgOutra.tarjas || []), r])}
+                      onRemoverTarja={(i) => mudarTarjas(imgOutra, imgOutra.tarjas.filter((_, j) => j !== i))} />
                   </div>
                 )}
               </div>
@@ -289,18 +313,23 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                 <div className="vm-prova"><Icon n="avgspeed" /><span>Esta passagem foi usada como prova da infração de <b>velocidade média #{provaDe}</b>.</span>
                   <button className="btn sm" onClick={() => setCur(provaDe)}>Abrir infração<Icon n="chevR" /></button></div>
               )}
-              {(ev.clipe_url || gerandoClipe || semClipe) && (
+              {(ev.clipe_url || gerandoClipe || semClipe || fotos.length > 0) && (
                 <div className="dt-midia">
-                  <button className={!verVideo ? 'on' : ''} onClick={() => setVerVideo(false)}><Icon n="records" />Fotos</button>
-                  {ev.clipe_url ? <button className={verVideo ? 'on' : ''} onClick={() => setVerVideo(true)}><Icon n="film" />Vídeo da infração</button>
-                    : gerandoClipe ? <button disabled title="O clipe fica pronto alguns segundos depois da infração e aparece aqui sozinho"><Icon n="film" />Vídeo: gerando…</button>
-                      : <button disabled className="sem" title={semClipe}><Icon n="film" />Sem vídeo</button>}
+                  {(ev.clipe_url || gerandoClipe || semClipe) && <>
+                    <button className={!verVideo ? 'on' : ''} onClick={() => setVerVideo(false)}><Icon n="records" />Fotos</button>
+                    {ev.clipe_url ? <button className={verVideo ? 'on' : ''} onClick={() => setVerVideo(true)}><Icon n="film" />Vídeo da infração</button>
+                      : gerandoClipe ? <button disabled title="O clipe fica pronto alguns segundos depois da infração e aparece aqui sozinho"><Icon n="film" />Vídeo: gerando…</button>
+                        : <button disabled className="sem" title={semClipe}><Icon n="film" />Sem vídeo</button>}
+                  </>}
                   {semClipe && <span className="dt-midia-motivo">{semClipe}</span>}
+                  <span className="dt-midia-sp" />
+                  <FerramentasImagem ajuste={ajuste} setAjuste={setAjuste} desenhar={desenhar} setDesenhar={setDesenhar}
+                    podeOcultar={podeAlterar && !vm && !(verVideo && ev.clipe_url)} nTarjas={nTarjas} />
                 </div>
               )}
               {ev.clipe_url && (
                 <div className="dt-clipe-wrap" style={verVideo ? undefined : { display: 'none' }}>
-                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} />
+                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} filtro={filtro} />
                 </div>
               )}
               {verVideo && ev.clipe_url ? null : vm ? (
@@ -318,7 +347,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                       <div key={k} className="vm-pt-col">
                         <div className="vm-pt-h"><span className="vm-pt">{k}</span><b>{nome}</b><span className="muted">{p.camera_codigo} · {fmtD(p.em)} {fmtT(p.em)}{p.faixa != null && ` · faixa ${p.faixa}`}</span>
                           <button className="btn sm" onClick={() => setCur(p.evento_id)} title="Abrir o registro LPR desta passagem">Registro #{p.evento_id}<Icon n="chevR" /></button></div>
-                        {p.imagens[0] ? <ZoomBox src={media(p.imagens[0])} alt={nome} onFull={() => setZoom(i)} /> : <span className="noimg">Sem imagem</span>}
+                        {p.imagens[0] ? <ZoomBox src={media(p.imagens[0])} alt={nome} filtro={filtro} onFull={() => setZoom(i)} /> : <span className="noimg">Sem imagem</span>}
                         <div className="vm-pt-pl"><Plate p={p.placa} />{p.confianca != null && <span className="muted">{p.confianca}%</span>}</div>
                       </div>
                     ))}
@@ -328,12 +357,16 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
               <div className={`dt-imgs ${imgOutra ? '' : 'one'}`}>
                 <div className="cap"><i>{lblEvento}</i>
                   {imgEvento ? (
-                    <ZoomBox src={media(imgEvento.url)} alt={lblEvento} bbox={bboxStyle && { ...bboxStyle, borderColor: g.c }} onFull={() => setZoom(0)} />
+                    <ZoomBox src={media(imgEvento.url)} alt={lblEvento} bbox={bboxStyle && { ...bboxStyle, borderColor: g.c }} onFull={() => setZoom(0)}
+                      filtro={filtro} tarjas={imgEvento.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgEvento, [...(imgEvento.tarjas || []), r])}
+                      onRemoverTarja={(i) => mudarTarjas(imgEvento, imgEvento.tarjas.filter((_, j) => j !== i))} />
                   ) : <span className="noimg">Sem imagem neste evento</span>}
                 </div>
                 {imgOutra && (
                   <div className="cap"><i>{lblOutra}</i>
-                    <ZoomBox src={media(imgOutra.url)} alt={lblOutra} onFull={() => setZoom(imgEvento ? 1 : 0)} />
+                    <ZoomBox src={media(imgOutra.url)} alt={lblOutra} onFull={() => setZoom(imgEvento ? 1 : 0)}
+                      filtro={filtro} tarjas={imgOutra.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgOutra, [...(imgOutra.tarjas || []), r])}
+                      onRemoverTarja={(i) => mudarTarjas(imgOutra, imgOutra.tarjas.filter((_, j) => j !== i))} />
                   </div>
                 )}
               </div>
@@ -437,7 +470,7 @@ function FaixaTriagem({ ev, podeReabrir, onReabrir }) {
 const QUADRO_S = 1 / 30; // um quadro (os clipes são gravados a ~30 fps)
 const fmtSeg = (s) => { const m = Math.floor(s / 60); const r = s - m * 60; return `${m}:${r.toFixed(1).padStart(4, '0').replace('.', ',')}`; };
 
-function ClipeInfracao({ ev, ativo, ctl, onQuadro, onMarcar }) {
+function ClipeInfracao({ ev, ativo, ctl, onQuadro, onMarcar, filtro }) {
   const v = useRef(null);
   const z = useZoom();
   const [t, setT] = useState(0);
@@ -490,7 +523,7 @@ function ClipeInfracao({ ev, ativo, ctl, onQuadro, onMarcar }) {
       <div ref={z.stage} className={`dt-clipe-v zbox ${z.cursor}`} {...z.handlers}
         onClick={(e) => { if (z.v.s === 1 && !e.target.closest('button,a')) alternar(); }}>
         <div ref={z.content} className="zbox-in" style={z.style}>
-          <video ref={v} src={media(ev.clipe_url)} muted playsInline preload="auto"
+          <video ref={v} src={media(ev.clipe_url)} muted playsInline preload="auto" style={filtro ? { filter: filtro } : undefined}
             onPlay={() => setTocando(true)} onPause={() => setTocando(false)}
             onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
             onLoadedMetadata={(e) => setDur(e.currentTarget.duration || 0)} />
@@ -525,5 +558,52 @@ function ClipeInfracao({ ev, ativo, ctl, onQuadro, onMarcar }) {
         <a className="btn sm" href={media(ev.clipe_url)} download={`infracao_${ev.id}.mp4`}><Icon n="download" />Baixar</a>
       </div>
     </div>
+  );
+}
+
+// ---------- ajuste da imagem e áreas ocultadas ----------
+const AJUSTE0 = { b: 100, c: 100, s: 100, n: 0 };
+const PRESETS = [['Normal', AJUSTE0], ['Noite', { b: 170, c: 125, s: 90, n: 0 }], ['Contraluz', { b: 125, c: 150, s: 100, n: 1 }], ['Realçar', { b: 110, c: 135, s: 120, n: 1 }]];
+function filtroDe(a) {
+  if (!a || (a.b === 100 && a.c === 100 && a.s === 100 && !a.n)) return undefined;
+  return `brightness(${a.b}%) contrast(${a.c}%) saturate(${a.s}%)${a.n ? ' url(#sv-nitidez)' : ''}`;
+}
+
+/** Botões da barra de mídia: Ajustar imagem (só na tela) e Ocultar área (tarja no motorista/passageiro).
+ *  O ajuste nunca cobre a foto: na tela cheia da triagem vira um painel à esquerda, na faixa preta que sobra ao lado
+ *  da foto; no registro comum, uma faixa logo abaixo da barra. */
+function FerramentasImagem({ ajuste, setAjuste, desenhar, setDesenhar, podeOcultar, nTarjas }) {
+  const [aberto, setAberto] = useState(() => { try { return localStorage.getItem('sv_img_ajuste_aberto') === '1'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem('sv_img_ajuste_aberto', aberto ? '1' : '0'); } catch { /* sem storage */ } }, [aberto]);
+  const mexido = !!filtroDe(ajuste);
+  const barra = (k, nome, min, max) => (
+    <label className="aj-l" title={`${nome} · duplo clique volta a 100%`} onDoubleClick={() => setAjuste({ ...ajuste, [k]: 100 })}>
+      <span>{nome}</span>
+      <input type="range" min={min} max={max} step={5} value={ajuste[k]} onChange={(e) => setAjuste({ ...ajuste, [k]: Number(e.target.value) })} />
+      <b>{ajuste[k]}%</b></label>
+  );
+  return (
+    <>
+      <button className={aberto ? 'on' : mexido ? 'on2' : ''} onClick={() => setAberto(!aberto)}
+        title="Brilho, contraste, cor e nitidez: só na sua tela. A foto original e a que vai para a PRF não mudam.">
+        <Icon n="sun" />Ajustar imagem{mexido && !aberto && <i className="aj-dot" />}</button>
+      {aberto && (
+        <div className="aj-faixa">
+          <div className="aj-tit"><b>Ajustar imagem</b><button className="aj-x" onClick={() => setAberto(false)} title="Fechar (o ajuste continua valendo)"><Icon n="x" /></button></div>
+          <div className="aj-pre">{PRESETS.map(([n, a]) => <button key={n} className={JSON.stringify(a) === JSON.stringify(ajuste) ? 'on' : ''} onClick={() => setAjuste(a)}>{n}</button>)}</div>
+          {barra('b', 'Brilho', 30, 300)}
+          {barra('c', 'Contraste', 30, 300)}
+          {barra('s', 'Cor', 0, 250)}
+          <label className="aj-chk" title="Realça bordas e a placa"><input type="checkbox" checked={!!ajuste.n} onChange={(e) => setAjuste({ ...ajuste, n: e.target.checked ? 1 : 0 })} />Nitidez</label>
+          <small className="aj-nota">Só na sua tela. A foto original e a que vai para a PRF não mudam. Duplo clique na barra volta a 100%.</small>
+        </div>
+      )}
+      {podeOcultar && (
+        <button className={desenhar ? 'on' : nTarjas ? 'on2' : ''} onClick={() => setDesenhar(!desenhar)}
+          title="Arraste sobre o motorista ou o passageiro para borrar a área (O). O arquivo original não muda.">
+          <Icon n="oculto" />{desenhar ? 'Concluir' : 'Ocultar área'}{nTarjas > 0 && <span className="aj-n">{nTarjas}</span>}<kbd>O</kbd></button>
+      )}
+      {!podeOcultar && nTarjas > 0 && <span className="aj-info" title="Áreas ocultadas na foto"><Icon n="oculto" />{nTarjas} área(s) ocultada(s)</span>}
+    </>
   );
 }

@@ -1485,3 +1485,52 @@ tr.inativo td { opacity: .55; }
 .vm-carro { transform-style: preserve-3d; filter: none; position: relative; }
 .vm-carro > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; display: block; }
 .vm-carro .v3d-sombra { opacity: .32; filter: blur(1.6px); transform: translate(2px, 3px); }
+/* ajuste de imagem e áreas ocultadas (tarjas) */
+.dt-midia { align-items: center; flex-wrap: wrap; }
+.dt-midia-sp { flex: 1; }
+.dt-midia button.on2 { border-color: var(--blue); color: var(--blue); }
+.dt-midia button kbd { font-family: var(--fm); font-size: 10.5px; padding: 0 4px; border-radius: 3px; background: var(--mute-bg); color: var(--muted); }
+.dt-midia button.on kbd { background: rgba(255,255,255,.22); color: #fff; }
+.aj-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); display: inline-block; }
+.aj-n { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--blue); color: #fff; font-size: 10.5px; line-height: 16px; text-align: center; }
+.dt-midia button.on .aj-n { background: #fff; color: var(--blue); }
+.aj-info { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); } .aj-info svg { width: 14px; height: 14px; }
+/* faixa do ajuste: segunda linha da barra de mídia, nunca por cima da foto */
+.aj-faixa { order: 10; flex: 1 0 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--line); }
+.aj-pre { display: inline-flex; border: 1px solid var(--line2); border-radius: 4px; overflow: hidden; }
+.dt-midia .aj-pre button { height: 26px; padding: 0 10px; border: 0; border-radius: 0; border-right: 1px solid var(--line2); }
+.dt-midia .aj-pre button:last-child { border-right: 0; }
+.dt-midia .aj-pre button.on { background: var(--blue); color: #fff; }
+.aj-l { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); flex: 1 1 auto; max-width: 240px; cursor: default; }
+.aj-l input { accent-color: var(--blue); flex: 1 1 60px; width: 60px; min-width: 60px; }
+.aj-l span { white-space: nowrap; }
+.aj-l b { font-family: var(--fm); font-size: 11.5px; color: var(--text); width: 38px; flex: none; text-align: right; }
+.aj-chk { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.aj-chk input { accent-color: var(--blue); }
+.aj-sp { flex: 1 0 0; }
+.aj-so { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
+.dt-midia button.aj-x { margin-left: auto; width: 26px; height: 26px; padding: 0; justify-content: center; border-color: transparent; background: transparent; }
+.dt-midia button.aj-x:hover { color: var(--text); background: var(--mute-bg); }
+.aj-tit, .aj-nota { display: none; }
+/* tela cheia da triagem: painel à esquerda, na faixa preta ao lado da foto (a foto é limitada pela altura, então não perde tamanho) */
+.cheia .dt-col-midia { position: relative; }
+.cheia .dt-col-midia:has(> .dt-midia .aj-faixa) { padding-left: 212px; }
+.cheia .dt-col-midia:has(> .dt-midia .aj-faixa) > .dt-midia { margin-left: -212px; }
+.cheia .aj-faixa { position: absolute; left: 0; top: 44px; bottom: 0; width: 212px; z-index: 5; margin: 0; padding: 12px 14px; border-top: 1px solid var(--line); border-right: 1px solid var(--line); background: var(--panel2);
+  flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 14px; overflow-y: auto; }
+.cheia .aj-tit { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; }
+.cheia .dt-midia .aj-x { margin-left: 0; }
+.cheia .aj-pre { display: grid; grid-template-columns: 1fr 1fr; }
+.cheia .dt-midia .aj-pre button { justify-content: center; border-bottom: 1px solid var(--line2); }
+.cheia .dt-midia .aj-pre button:nth-child(2n) { border-right: 0; }
+.cheia .dt-midia .aj-pre button:nth-child(n+3) { border-bottom: 0; }
+.cheia .aj-l { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; max-width: none; flex: none; }
+.cheia .aj-l input { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; }
+.cheia .aj-l b { width: auto; }
+.cheia .aj-nota { display: block; font-size: 11.5px; line-height: 1.45; color: var(--dim); margin-top: auto; }
+.tarja { position: absolute; border-radius: 3px; background: rgba(40, 46, 54, .35); backdrop-filter: blur(10px) saturate(.4); -webkit-backdrop-filter: blur(10px) saturate(.4); outline: 1px dashed rgba(255,255,255,.35); pointer-events: none; }
+.tarja.ed { pointer-events: auto; outline: 2px solid #E5484D; }
+.tarja.nova { outline: 2px dashed #fff; background: rgba(229, 72, 77, .18); backdrop-filter: none; }
+.tarja button { position: absolute; right: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: #E5484D; color: #fff; font-size: 11px; line-height: 18px; text-align: center; padding: 0; border: 0; cursor: pointer; }
+.zbox.desenhando { cursor: crosshair; }
+.zbox-dica { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; background: rgba(0,0,0,.72); color: #fff; font-size: 12px; padding: 4px 10px; border-radius: 4px; line-height: 1.3; pointer-events: none; white-space: nowrap; }

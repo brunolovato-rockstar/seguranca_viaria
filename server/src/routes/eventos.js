@@ -5,6 +5,7 @@ import { broadcast } from '../ws.js';
 import { config } from '../config.js';
 import { pode } from '../auth.js';
 import { validacaoDireta, avisar } from '../services/triagem.js';
+import { limparTarjas } from '../services/tarjas.js';
 
 export const eventosRouter = express.Router();
 
@@ -128,6 +129,24 @@ eventosRouter.post('/:id/validar', async (req, res) => {
   await validacaoDireta(e.id, req.user);
   avisar();
   const full = await getEvento(e.id, { withLog: true });
+  broadcast('evento_atualizado', { evento: full });
+  res.json(full);
+});
+
+// Áreas ocultadas numa foto (motorista, passageiros). Só muda o que a tela desenha por cima e o que a PRF recebe
+// (regra "Enviar à PRF as fotos com as áreas ocultadas"); o arquivo original não é alterado.
+eventosRouter.put('/:id/imagens/:img/tarjas', podeAlterar, async (req, res) => {
+  const regioes = limparTarjas(req.body?.tarjas);
+  if (!regioes) return res.status(400).json({ erro: 'Envie tarjas: [{x,y,w,h}] de 0 a 1.' });
+  const img = await one('SELECT id, tarjas FROM evento_imagens WHERE id=? AND evento_id=?', [req.params.img, req.params.id]);
+  if (!img) return res.status(404).json({ erro: 'Imagem não encontrada neste registro.' });
+  let antes = img.tarjas;
+  if (typeof antes === 'string') { try { antes = JSON.parse(antes); } catch { antes = []; } }
+  const nAntes = Array.isArray(antes) ? antes.length : 0;
+  await q('UPDATE evento_imagens SET tarjas=? WHERE id=?', [regioes.length ? JSON.stringify(regioes) : null, img.id]);
+  await q('INSERT INTO evento_log (evento_id, usuario_id, usuario_txt, acao, detalhe) VALUES (?,?,?,?,?)',
+    [req.params.id, req.user.id, req.user.usuario, 'Áreas ocultadas na foto', `${regioes.length} área(s) na foto ${img.id} (antes ${nAntes}) · o original não muda`]);
+  const full = await getEvento(req.params.id, { withLog: true });
   broadcast('evento_atualizado', { evento: full });
   res.json(full);
 });

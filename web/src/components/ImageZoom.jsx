@@ -64,16 +64,55 @@ export function useZoom() {
   return { stage, content, v, setV, zoomAt, handlers, cursor, style, reset: () => setV(FIT) };
 }
 
-/** Foto com zoom dentro do próprio quadro. */
-export function ZoomBox({ src, alt, bbox, onFull }) {
+/** Áreas ocultadas por cima da foto (borrão só na tela: o arquivo original não muda). */
+export function Tarjas({ tarjas, desenhar, onRemover }) {
+  return (tarjas || []).map((t, i) => (
+    <span key={`${i}-${t.x}-${t.y}`} className={`tarja ${desenhar ? 'ed' : ''}`} style={{ left: `${t.x * 100}%`, top: `${t.y * 100}%`, width: `${t.w * 100}%`, height: `${t.h * 100}%` }}>
+      {desenhar && onRemover && <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onRemover(i); }} title="Tirar esta área">✕</button>}
+    </span>
+  ));
+}
+
+/** Arrastar sobre a foto marca um retângulo (em fração da foto, 0 a 1). Funciona com a foto ampliada. */
+function useDesenho(imgRef, onNova) {
+  const [r, setR] = useState(null); // retângulo sendo desenhado
+  const ini = useRef(null);
+  const pos = (e) => {
+    const b = imgRef.current.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))];
+  };
+  const handlers = {
+    onPointerDown: (e) => { if (e.button !== 0 || e.target.closest('button')) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); ini.current = pos(e); setR(null); },
+    onPointerMove: (e) => {
+      if (!ini.current) return;
+      const [x, y] = pos(e), [x0, y0] = ini.current;
+      setR({ x: Math.min(x, x0), y: Math.min(y, y0), w: Math.abs(x - x0), h: Math.abs(y - y0) });
+    },
+    onPointerUp: () => { if (r && r.w > 0.01 && r.h > 0.01) onNova(r); ini.current = null; setR(null); },
+    onPointerCancel: () => { ini.current = null; setR(null); },
+  };
+  return { r, handlers };
+}
+
+/**
+ * Foto com zoom dentro do próprio quadro.
+ * filtro = ajuste de imagem só na tela (brilho, contraste…). tarjas = áreas ocultadas (borrão).
+ * desenhar = modo "Ocultar área": arrastar marca uma área nova (onNovaTarja) em vez de mover a foto.
+ */
+export function ZoomBox({ src, alt, bbox, onFull, filtro, tarjas, desenhar, onNovaTarja, onRemoverTarja }) {
   const z = useZoom();
+  const img = useRef(null);
+  const d = useDesenho(img, (r) => onNovaTarja?.(r));
   useEffect(() => z.setV(FIT), [src]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div ref={z.stage} className={`zbox ${z.cursor}`} {...z.handlers}>
+    <div ref={z.stage} className={`zbox ${desenhar ? 'desenhando' : z.cursor}`} {...(desenhar ? { ...d.handlers, onDoubleClick: undefined } : z.handlers)}>
       <div ref={z.content} className="zbox-in" style={z.style}>
-        <img src={src} alt={alt} draggable={false} />
+        <img ref={img} src={src} alt={alt} draggable={false} style={filtro ? { filter: filtro } : undefined} />
         {bbox && <span className="bbox" style={{ ...bbox, borderWidth: 2 / z.v.s }} />}
+        <Tarjas tarjas={tarjas} desenhar={desenhar} onRemover={onRemoverTarja} />
+        {d.r && <span className="tarja nova" style={{ left: `${d.r.x * 100}%`, top: `${d.r.y * 100}%`, width: `${d.r.w * 100}%`, height: `${d.r.h * 100}%` }} />}
       </div>
+      {desenhar && <span className="zbox-dica">Arraste sobre o motorista ou o passageiro para ocultar · ✕ tira a área</span>}
       <div className="zbox-ctl">
         {z.v.s > 1 ? (
           <>
@@ -125,8 +164,9 @@ export default function ImageZoom({ imagens, start = 0, onClose }) {
       <div ref={z.stage} className={`zv-stage ${z.cursor}`} {...z.handlers}
         onMouseDown={(e) => { if (e.target === e.currentTarget && z.v.s === 1) onClose(); }}>
         <div ref={z.content} className="zv-img" style={z.style}>
-          <img src={img.src} alt={img.label} draggable={false} />
+          <img src={img.src} alt={img.label} draggable={false} style={img.filtro ? { filter: img.filtro } : undefined} />
           {img.bbox && <span className="bbox" style={{ ...img.bbox, borderWidth: 2 / z.v.s }} />}
+          <Tarjas tarjas={img.tarjas} />
         </div>
         {imagens.length > 1 && (
           <>

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { q, one } from '../db.js';
 import { config } from '../config.js';
 import { conferirColeta } from '../services/triagem.js';
+import { fotoComTarjas } from '../services/tarjas.js';
 
 export const prfRouter = express.Router();
 const VERSAO = '1.3'; // 1.3: lote (triagem) e revisado_por em cada registro; consulta de lotes
@@ -204,12 +205,22 @@ prfRouter.get('/registros/:id(\\d+)', envolve(async (req, res) => {
 prfRouter.get('/registros/:id(\\d+)/imagens/:n(\\d+).jpg', envolve(async (req, res) => {
   const ok = await one(`SELECT e.id FROM eventos e JOIN analiticos a ON a.chave=e.chave AND a.infracao=1
                         WHERE e.id=? AND e.status_validacao='validado' AND e.status_prf IN ('fila','enviado')`, [Number(req.params.id)]);
-  const imgs = ok ? await q("SELECT caminho FROM evento_imagens WHERE evento_id=? ORDER BY FIELD(tipo,'evento','composta','placa'), id", [ok.id]) : [];
+  const imgs = ok ? await q("SELECT id, caminho, tarjas FROM evento_imagens WHERE evento_id=? ORDER BY FIELD(tipo,'evento','composta','placa'), id", [ok.id]) : [];
   const img = imgs[Number(req.params.n) - 1];
-  const arq = img && path.resolve(config.storageDir, img.caminho);
+  let arq = img && path.resolve(config.storageDir, img.caminho);
   if (!arq || !arq.startsWith(path.resolve(config.storageDir) + path.sep) || !fs.existsSync(arq)) {
     registrar(req, 0, 404);
     return res.status(404).json({ erro: 'Imagem não encontrada.' });
+  }
+  // áreas ocultadas na triagem (motorista, passageiros): a PRF recebe a foto já borrada
+  let tarjas = img.tarjas;
+  if (typeof tarjas === 'string') { try { tarjas = JSON.parse(tarjas); } catch { tarjas = null; } }
+  if (config.triagemTarjaPrf && Array.isArray(tarjas) && tarjas.length) {
+    try { arq = await fotoComTarjas(arq, img.id, tarjas); } catch (e) {
+      console.error('[api-prf] tarja', img.id, e.message);
+      registrar(req, 0, 503);
+      return res.status(503).json({ erro: 'Imagem com áreas ocultadas indisponível agora. Tente de novo em instantes.' }); // nunca entrega a original no lugar
+    }
   }
   registrar(req, 1);
   res.type('image/jpeg').set('Cache-Control', 'private, max-age=86400');
