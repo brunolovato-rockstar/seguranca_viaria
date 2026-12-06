@@ -2,6 +2,7 @@
 // Passivo = 1ª etapa do que chegou sem agente ativo. Revisão = 2ª etapa: tudo o que os agentes validaram.
 // "Próximo, próximo": depois de decidir, o seguinte dos mesmos filtros abre sozinho. Regras: docs/TRIAGEM.md
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, media } from '../api.js';
 import { bus, useApp } from '../App.jsx';
 import { AN_ICON, Head, Icon, Plate, fmtDT, groupOf } from '../ui.jsx';
@@ -61,6 +62,14 @@ function Fila({ tipo }) {
     } catch (e) { toast(e.message, 'bad'); carregar(); }
     setOcupado(false);
   };
+  // vindo do pop-up do registro ("Triar agora"): ?triar=ID abre esse registro já com a pessoa, em tela cheia
+  const [params, setParams] = useSearchParams();
+  const triarId = Number(params.get('triar')) || null;
+  useEffect(() => {
+    if (!triarId) return;
+    setParams((p) => { p.delete('triar'); return p; }, { replace: true });
+    if (podeAgir) { setFoco(true); pegar(triarId); }
+  }, [triarId]); // eslint-disable-line react-hooks/exhaustive-deps
   const decidir = async (acao, extra = {}, lancar = false) => {
     if (!atual) return;
     setOcupado(true);

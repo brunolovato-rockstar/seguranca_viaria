@@ -200,6 +200,14 @@ Na triagem, o veículo da foto tem que ser o da placa lida. A coluna à direita 
 - **Cabeçalho do registro:** tipo de infração, #id, data e prazo, com as decisões na mesma linha.
 - **Resto da altura:** a foto ou o vídeo. Em telas até 1440 px, o ícone e os atalhos dos botões somem para caber.
 
+### 5.3 Triar a partir do pop-up do registro
+
+O pop-up do registro (Registros, Vídeo Ao Vivo, Mapa…) usa o mesmo layout da tela cheia. A foto fica à esquerda e os dados à direita, na altura da janela, sem rolagem.
+
+- **Triar agora (T):** aparece quando o registro está no passivo e a pessoa tem Passivo · agir. Abre `/triagem/passivo?triar=<id>` em tela cheia, já com o registro preso a ela (`POST /api/triagem/pegar {tipo, id}`).
+- **Revisar agora (T):** aparece quando o registro está validado e aguardando revisão, a pessoa tem Revisão · agir e não foi ela quem validou. Abre a tela Revisão do mesmo jeito.
+- **Registro já pego:** se outra pessoa pegou antes, a tela avisa ("já não está no passivo") e fica na lista.
+
 ## 6. Descarte
 
 - Todo descarte exige um motivo ativo de `descarte_motivos`. O motivo pode exigir observação escrita (`exige_texto`).

@@ -1539,3 +1539,30 @@ tr.inativo td { opacity: .55; }
 .tarja button { position: absolute; right: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: #E5484D; color: #fff; font-size: 11px; line-height: 18px; text-align: center; padding: 0; border: 0; cursor: pointer; }
 .zbox.desenhando { cursor: crosshair; }
 .zbox-dica { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; background: rgba(0,0,0,.72); color: #fff; font-size: 12px; padding: 4px 10px; border-radius: 4px; line-height: 1.3; pointer-events: none; white-space: nowrap; }
+
+/* pop-up do registro no layout da tela cheia: cabe na janela, sem rolagem */
+.mwrap.cheio { width: min(1520px, calc(100vw - 110px)); }
+.modal.cheia:not(.embutido) { height: calc(100vh - 40px); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+.modal.cheia:not(.embutido) > .dt-head { flex: none; border-bottom: 1px solid var(--line); }
+.modal.cheia:not(.embutido) > .vband { flex: none; padding: 8px 16px; }
+.modal.cheia:not(.embutido) > .vband small { font-size: 12px; }
+.modal.cheia:not(.embutido) > .dt-corpo { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) 340px; }
+.modal.cheia:not(.embutido) > .mf { flex: none; padding: 8px 16px; }
+@media (max-width: 1250px) { .modal.cheia:not(.embutido) > .dt-corpo { grid-template-columns: minmax(0, 1fr) 290px; } }
+.vband .btn kbd { font-family: var(--fm); font-size: 10.5px; padding: 0 4px; border-radius: 3px; background: rgba(255,255,255,.22); margin-left: 2px; }
+/* velocidade média na tela cheia: as duas fotos (A e B) ocupam a altura que sobra */
+.cheia .dt-col-midia > .vm-pts { flex: 1; min-height: 0; padding-top: 10px; }
+.cheia .vm-pt-col { min-height: 0; }
+.cheia .vm-pt-col .zbox { flex: 1; min-height: 0; }
+.cheia .vm-pt-col .zbox-in { height: 100%; }
+.cheia .vm-pt-col .zbox img { height: 100%; max-height: none; }
+.cheia .dt-col-midia > .vm-res { margin-top: 10px; flex: none; }
+.modal.cheia:not(.embutido) > .dt-head .dt-ic { display: grid; }
+.modal.cheia:not(.embutido) > .dt-head .dt-tt h2 { font-size: 20px; }
+.cheia .dt-col-midia:has(> .vm-pts) { background: var(--panel); }
+.cheia .dt-col-midia > .vm-pts .vm-pt-h { flex-wrap: nowrap; min-width: 0; }
+.cheia .dt-col-midia > .vm-pts .vm-pt-h .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cheia .dt-col-midia > .vm-pts .vm-pt-h .btn { flex: none; }
+.modal.cheia:not(.embutido) .dt-col-info > .dt-log { flex: none; }
+.modal.cheia:not(.embutido) .dt-col-info > .dt-chips { padding: 8px 14px; }
+.modal.cheia:not(.embutido) .dt-col-info .tri-conf { padding-top: 10px; padding-bottom: 10px; }

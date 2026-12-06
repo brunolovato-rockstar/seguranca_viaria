@@ -19,8 +19,11 @@ const lerDados = (ev) => { try { return typeof ev?.dados === 'string' ? JSON.par
  * embutido: mostra o registro dentro de uma tela (Triagem ao vivo, Passivo, Revisão), sem a janela por cima.
  * acoes: faixa de decisão no lugar da faixa de validação (botões da triagem).
  */
-export default function EventModal({ id, ids = [], onClose, onChange, embutido = false, acoes = null, cheia = false }) {
+export default function EventModal({ id, ids = [], onClose, onChange, embutido = false, acoes = null, cheia: cheiaProp = false }) {
   const { user, toast, pode, triagem } = useApp();
+  // pop-up: mesmo layout da tela cheia da triagem (foto à esquerda, dados à direita), na altura da janela e sem rolagem
+  const cheia = cheiaProp || !embutido;
+  const colMidia = useRef(null);
   const triagemAtiva = triagem ? triagem.regras?.ativa !== false : true;
   const nav = useNavigate();
   const [cur, setCur] = useState(id);
@@ -53,6 +56,23 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
     const t = setInterval(load, 5000);
     return () => clearInterval(t);
   }, [gerandoClipe, load]);
+
+  // no pop-up, a altura máxima da foto e do vídeo é o que sobra na coluna depois da barra de mídia
+  const temEv = !!ev;
+  useEffect(() => {
+    const col = colMidia.current;
+    if (embutido || !col) return undefined;
+    const medir = () => { const bar = col.querySelector(':scope > .dt-midia'); col.style.setProperty('--tri-img-h', `${col.clientHeight - (bar?.offsetHeight || 0) - 2}px`); };
+    medir();
+    const ro = new ResizeObserver(medir); ro.observe(col);
+    return () => ro.disconnect();
+  }, [embutido, temEv]);
+
+  // atalho para a triagem: abre este registro direto no Passivo (1ª etapa) ou na Revisão (2ª etapa)
+  const triarEm = embutido || !ev || !triagemAtiva ? null
+    : ev.triagem === 'pendente' && pode('triagem_passivo', 'agir') ? 'passivo'
+      : ev.triagem === 'validado' && pode('triagem_revisao', 'agir') && ev.validado_por !== user.id ? 'revisao' : null;
+  const triar = useCallback(() => { if (!triarEm) return; onClose(); nav(`/triagem/${triarEm}?triar=${ev.id}`); }, [triarEm, ev, onClose, nav]);
 
   const pos = ids.indexOf(cur);
   const prev = pos > 0 ? ids[pos - 1] : null;
@@ -152,10 +172,11 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
       if (e.key === 'ArrowLeft' && prev) setCur(prev);
       if (e.key === 'ArrowRight' && next) setCur(next);
       if (e.key === 'v' || e.key === 'V') validar();
+      if (e.key === 't' || e.key === 'T') triar();
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [prev, next, validar, onClose, zoom, quadro, verVideo, ev, imgEvento, imgOutra, embutido, podeAlterar, vm]);
+  }, [prev, next, validar, triar, onClose, zoom, quadro, verVideo, ev, imgEvento, imgOutra, embutido, podeAlterar, vm]);
 
   const corrigida = !!ev?.placa_ocr;
   const importado = (() => { try { const d = typeof ev?.dados === 'string' ? JSON.parse(ev.dados) : ev?.dados; return d?.importado || null; } catch { return null; } })();
@@ -173,7 +194,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                   {ev.analitico_infracao && triagemAtiva && ev.triagem !== 'aprovado' && ev.triagem !== 'descartado' && <div style={{ marginTop: 4 }}><PrazoChip ocorrido={ev.ocorrido_em} /></div>}</div>
                   {!embutido && <button className="btn icon" onClick={onClose} aria-label="Fechar">✕</button>}</div>
               </div>
-              {acoes || (triagemAtiva && ev.triagem && ev.triagem !== 'na' ? <FaixaTriagem ev={ev} podeReabrir={pode('triagem_reabrir', 'agir')} onReabrir={reabrir} /> : ev.status_validacao === 'validado' ? (
+              {acoes || (triagemAtiva && ev.triagem && ev.triagem !== 'na' ? <FaixaTriagem ev={ev} podeReabrir={pode('triagem_reabrir', 'agir')} onReabrir={reabrir} triarEm={triarEm} onTriar={triar} /> : ev.status_validacao === 'validado' ? (
                 <div className={`vband ok ${just ? 'just' : ''}`}>
                   <span className="vbig"><Icon n="check" /></span>
                   <div><b>Validado por {ev.validado_por_nome}</b><small>Usuário <span className="mono">{ev.validado_por_usuario}</span> · validado em {fmtD(ev.validado_em)} às {fmtT(ev.validado_em)} · assinatura enviada junto ao registro para a PRF</small></div>
@@ -186,7 +207,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
               ))}
               {cheia ? (
                 <div className="dt-corpo">
-                  <div className="dt-col-midia">
+                  <div className="dt-col-midia" ref={colMidia}>
               {(ev.clipe_url || gerandoClipe || semClipe || fotos.length > 0) && (
                 <div className="dt-midia">
                   {(ev.clipe_url || gerandoClipe || semClipe) && <>
@@ -414,7 +435,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
               )}
               {!embutido && <div className="mf"><span className="sp">{verVideo && ev.clipe_url
                 ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia · Z quadro em tela cheia · M marca a infração aqui'
-                : `${ids.length > 1 ? 'Use ← → para navegar · ' : ''}roda do mouse amplia a foto · Z tela cheia`}{ev.status_validacao !== 'validado' && !triagemAtiva && pode('registros', 'agir') && ' · V para validar'}</span><button className="btn" onClick={onClose}>Fechar</button></div>}
+                : `${ids.length > 1 ? 'Use ← → para navegar · ' : ''}roda do mouse amplia a foto · Z tela cheia`}{ev.status_validacao !== 'validado' && !triagemAtiva && pode('registros', 'agir') && ' · V para validar'}{triarEm && ` · T para ${triarEm === 'revisao' ? 'revisar' : 'triar'}`}</span><button className="btn" onClick={onClose}>Fechar</button></div>}
               {embutido && <div className="mf tri-dica"><span className="sp">{verVideo && ev.clipe_url
                 ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia · Z quadro em tela cheia · M marca a infração aqui'
                 : 'Roda do mouse amplia a foto · Z tela cheia'}</span></div>}
@@ -431,7 +452,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
   if (embutido) return <>{corpo}{zooms}</>;
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="mwrap">
+      <div className="mwrap cheio">
         {ids.length > 1 && <button className="navarrow l" disabled={!prev} onClick={() => setCur(prev)} title="Anterior (←)"><Icon n="chevL" /></button>}
         {ids.length > 1 && <button className="navarrow r" disabled={!next} onClick={() => setCur(next)} title="Próximo (→)"><Icon n="chevR" /></button>}
         {corpo}
@@ -442,7 +463,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
 }
 
 /** Situação do registro na triagem (no lugar do botão Validar quando a triagem está ligada). */
-function FaixaTriagem({ ev, podeReabrir, onReabrir }) {
+function FaixaTriagem({ ev, podeReabrir, onReabrir, triarEm, onTriar }) {
   const quem = (u, n) => (n ? `${n} (${u})` : u);
   const t = ev.triagem;
   const linhas = {
@@ -460,6 +481,8 @@ function FaixaTriagem({ ev, podeReabrir, onReabrir }) {
       {t === 'aprovado' && <span className="vbig"><Icon n="check" /></span>}
       <div><b>{linhas[0]}</b><small>{linhas[1]}</small></div>
       {t === 'descartado' && podeReabrir && <button className="btn" onClick={onReabrir}><Icon n="reopen" />Reabrir</button>}
+      {triarEm && <button className="btn pri" onClick={onTriar} title={triarEm === 'revisao' ? 'Abre este registro na tela Revisão, já com você' : 'Abre este registro na tela Passivo, já com você'}>
+        <Icon n="chevR" />{triarEm === 'revisao' ? 'Revisar agora' : 'Triar agora'}<kbd>T</kbd></button>}
     </div>
   );
 }
