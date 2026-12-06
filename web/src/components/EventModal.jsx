@@ -68,11 +68,6 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
     return () => ro.disconnect();
   }, [embutido, temEv]);
 
-  // atalho para a triagem: abre este registro direto no Passivo (1ª etapa) ou na Revisão (2ª etapa)
-  const triarEm = embutido || !ev || !triagemAtiva ? null
-    : ev.triagem === 'pendente' && pode('triagem_passivo', 'agir') ? 'passivo'
-      : ev.triagem === 'validado' && pode('triagem_revisao', 'agir') && ev.validado_por !== user.id ? 'revisao' : null;
-  const triar = useCallback(() => { if (!triarEm) return; onClose(); nav(`/triagem/${triarEm}?triar=${ev.id}`); }, [triarEm, ev, onClose, nav]);
 
   const pos = ids.indexOf(cur);
   const prev = pos > 0 ? ids[pos - 1] : null;
@@ -86,7 +81,31 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
     } catch (e) { toast(e.message, 'bad'); }
   };
   // placa e marca do vídeo: quem tem Registros "agir" ou quem está com o registro na triagem
-  const podeAlterar = pode('registros', 'agir') || (ev && ev.triagem_usuario_id === user.id);
+  const preso = !!ev && (ev.triagem === 'analise' || ev.triagem === 'revisao') && !!ev.triagem_usuario_id;
+  const comOutro = preso && ev.triagem_usuario_id !== user.id;
+  const comigo = preso && ev.triagem_usuario_id === user.id;
+  // com outra pessoa na triagem, o pop-up fica só para olhar (placa e áreas ocultadas são de quem está triando)
+  const podeAlterar = (pode('registros', 'agir') && !comOutro) || comigo;
+  // atalho para a triagem: abre este registro direto no Passivo (1ª etapa) ou na Revisão (2ª etapa).
+  // Se outra pessoa está com ele, o pop-up ganha uma borda âmbar e a faixa diz quem é (sem botão até ela soltar).
+  const triarEm = embutido || !ev || !triagemAtiva ? null
+    : comigo ? (ev.triagem === 'revisao' ? 'revisao' : ev.triagem_origem === 'aovivo' ? 'ao-vivo' : 'passivo')
+      : ev.triagem === 'pendente' && pode('triagem_passivo', 'agir') ? 'passivo'
+        : ev.triagem === 'validado' && pode('triagem_revisao', 'agir') && ev.validado_por !== user.id ? 'revisao' : null;
+  const triar = useCallback(() => {
+    if (!triarEm) return;
+    onClose();
+    nav(triarEm === 'ao-vivo' ? '/triagem/ao-vivo' : `/triagem/${triarEm}?triar=${ev.id}`);
+  }, [triarEm, ev, onClose, nav]);
+  // a situação na triagem muda com o trabalho dos outros: atualiza o pop-up a cada aviso (agrupado)
+  const vivo = !embutido && !!ev && ev.triagem && !['na', 'aprovado', 'descartado'].includes(ev.triagem);
+  useEffect(() => {
+    if (!vivo) return undefined;
+    let t = null;
+    const on = () => { clearTimeout(t); t = setTimeout(load, 700); };
+    bus.addEventListener('triagem', on);
+    return () => { bus.removeEventListener('triagem', on); clearTimeout(t); };
+  }, [vivo, load]);
 
   // ajuste da imagem (brilho, contraste…): só na tela, fica guardado no navegador para os próximos registros
   const [ajuste, setAjusteSt] = useState(() => { try { return { ...AJUSTE0, ...JSON.parse(localStorage.getItem('sv_img_ajuste') || '{}') }; } catch { return AJUSTE0; } });
@@ -183,7 +202,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
   const ultimaCorr = ev?.log?.find((l) => l.acao === 'Placa corrigida');
 
   const corpo = (
-        <div className={`modal ${embutido ? 'embutido' : ''} ${cheia ? 'cheia' : ''}`}>
+        <div className={`modal ${embutido ? 'embutido' : ''} ${cheia ? 'cheia' : ''} ${comOutro && !embutido ? 'ocupado' : ''}`}>
           <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true"><filter id="sv-nitidez"><feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true" /></filter></svg>
           {!ev ? <div className="empty">Carregando…</div> : (
             <>
@@ -194,7 +213,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                   {ev.analitico_infracao && triagemAtiva && ev.triagem !== 'aprovado' && ev.triagem !== 'descartado' && <div style={{ marginTop: 4 }}><PrazoChip ocorrido={ev.ocorrido_em} /></div>}</div>
                   {!embutido && <button className="btn icon" onClick={onClose} aria-label="Fechar">✕</button>}</div>
               </div>
-              {acoes || (triagemAtiva && ev.triagem && ev.triagem !== 'na' ? <FaixaTriagem ev={ev} podeReabrir={pode('triagem_reabrir', 'agir')} onReabrir={reabrir} triarEm={triarEm} onTriar={triar} /> : ev.status_validacao === 'validado' ? (
+              {acoes || (triagemAtiva && ev.triagem && ev.triagem !== 'na' ? <FaixaTriagem ev={ev} podeReabrir={pode('triagem_reabrir', 'agir')} onReabrir={reabrir} triarEm={triarEm} onTriar={triar} comOutro={comOutro && !embutido} comigo={comigo} /> : ev.status_validacao === 'validado' ? (
                 <div className={`vband ok ${just ? 'just' : ''}`}>
                   <span className="vbig"><Icon n="check" /></span>
                   <div><b>Validado por {ev.validado_por_nome}</b><small>Usuário <span className="mono">{ev.validado_por_usuario}</span> · validado em {fmtD(ev.validado_em)} às {fmtT(ev.validado_em)} · assinatura enviada junto ao registro para a PRF</small></div>
@@ -435,7 +454,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
               )}
               {!embutido && <div className="mf"><span className="sp">{verVideo && ev.clipe_url
                 ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia · Z quadro em tela cheia · M marca a infração aqui'
-                : `${ids.length > 1 ? 'Use ← → para navegar · ' : ''}roda do mouse amplia a foto · Z tela cheia`}{ev.status_validacao !== 'validado' && !triagemAtiva && pode('registros', 'agir') && ' · V para validar'}{triarEm && ` · T para ${triarEm === 'revisao' ? 'revisar' : 'triar'}`}</span><button className="btn" onClick={onClose}>Fechar</button></div>}
+                : `${ids.length > 1 ? 'Use ← → para navegar · ' : ''}roda do mouse amplia a foto · Z tela cheia`}{ev.status_validacao !== 'validado' && !triagemAtiva && pode('registros', 'agir') && ' · V para validar'}{triarEm && ` · T para ${comigo ? 'continuar a triagem' : triarEm === 'revisao' ? 'revisar' : 'triar'}`}</span><button className="btn" onClick={onClose}>Fechar</button></div>}
               {embutido && <div className="mf tri-dica"><span className="sp">{verVideo && ev.clipe_url
                 ? 'Espaço toca/pausa · , e . quadro a quadro · roda do mouse amplia · Z quadro em tela cheia · M marca a infração aqui'
                 : 'Roda do mouse amplia a foto · Z tela cheia'}</span></div>}
@@ -463,7 +482,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
 }
 
 /** Situação do registro na triagem (no lugar do botão Validar quando a triagem está ligada). */
-function FaixaTriagem({ ev, podeReabrir, onReabrir, triarEm, onTriar }) {
+function FaixaTriagem({ ev, podeReabrir, onReabrir, triarEm, onTriar, comOutro, comigo }) {
   const quem = (u, n) => (n ? `${n} (${u})` : u);
   const t = ev.triagem;
   const linhas = {
@@ -476,13 +495,25 @@ function FaixaTriagem({ ev, podeReabrir, onReabrir, triarEm, onTriar }) {
       `Validado por ${ev.validado_por_usuario || '—'}${ev.validado_em ? ` em ${fmtD(ev.validado_em)} ${fmtT(ev.validado_em)}` : ''}${ev.lote_id ? ` · lote #${ev.lote_id} (${ev.lote_status === 'aberto' ? 'aberto, sai na rotina da noite' : ev.lote_status === 'coletado' ? 'coletado pela PRF' : 'liberado para a PRF'})` : ''}`],
     descartado: [`Descartado · ${ev.descarte_motivo || 'sem motivo'}`, ev.descarte_obs || 'Não vai para a PRF. O supervisor pode reabrir.'],
   }[t] || [t, ''];
+  if (comOutro) {
+    const nome = ev.triagem_usuario_nome || ev.triagem_usuario || 'outro usuário';
+    return (
+      <div className="vband ocupado">
+        <span className="vbig"><Icon n="lock" /></span>
+        <div><b>{t === 'revisao' ? 'Em revisão' : 'Sendo triado'} por {nome}{ev.triagem_usuario && ev.triagem_usuario_nome ? ` (${ev.triagem_usuario})` : ''}</b>
+          <small>{t === 'revisao' ? 'Revisão (2ª etapa)' : ev.triagem_origem === 'aovivo' ? 'Triagem ao vivo' : 'Pelo passivo'}{ev.triagem_desde && ` · desde ${fmtT(ev.triagem_desde)}`}. Só uma pessoa decide cada registro; o botão volta sozinho se ele soltar sem decidir.</small></div>
+        <button className="btn" disabled title={`Com ${nome}. Fica livre quando ele decidir, pular ou fechar o registro.`}><Icon n="lock" />Com {ev.triagem_usuario || nome}</button>
+      </div>
+    );
+  }
+  const rotulo = comigo ? 'Continuar triagem' : triarEm === 'revisao' ? 'Revisar agora' : 'Triar agora';
   return (
     <div className={`vband ${t === 'aprovado' ? 'ok' : t === 'descartado' ? 'bad' : ''}`}>
       {t === 'aprovado' && <span className="vbig"><Icon n="check" /></span>}
-      <div><b>{linhas[0]}</b><small>{linhas[1]}</small></div>
+      <div><b>{comigo ? `Com você · ${t === 'revisao' ? 'em revisão' : 'em análise'}` : linhas[0]}</b><small>{linhas[1]}</small></div>
       {t === 'descartado' && podeReabrir && <button className="btn" onClick={onReabrir}><Icon n="reopen" />Reabrir</button>}
-      {triarEm && <button className="btn pri" onClick={onTriar} title={triarEm === 'revisao' ? 'Abre este registro na tela Revisão, já com você' : 'Abre este registro na tela Passivo, já com você'}>
-        <Icon n="chevR" />{triarEm === 'revisao' ? 'Revisar agora' : 'Triar agora'}<kbd>T</kbd></button>}
+      {triarEm && <button className="btn pri" onClick={onTriar} title={comigo ? 'Volta para a tela de triagem com este registro' : triarEm === 'revisao' ? 'Abre este registro na tela Revisão, já com você' : 'Abre este registro na tela Passivo, já com você'}>
+        <Icon n="chevR" />{rotulo}<kbd>T</kbd></button>}
     </div>
   );
 }

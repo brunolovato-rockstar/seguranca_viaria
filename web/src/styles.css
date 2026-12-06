@@ -1566,3 +1566,10 @@ tr.inativo td { opacity: .55; }
 .modal.cheia:not(.embutido) .dt-col-info > .dt-log { flex: none; }
 .modal.cheia:not(.embutido) .dt-col-info > .dt-chips { padding: 8px 14px; }
 .modal.cheia:not(.embutido) .dt-col-info .tri-conf { padding-top: 10px; padding-bottom: 10px; }
+/* registro com outra pessoa na triagem: borda âmbar grossa no pop-up e faixa explicando quem está com ele */
+.modal.ocupado { border: 0; box-shadow: 0 0 0 5px var(--warn), var(--shadow-lg); }
+.vband.ocupado { background: var(--warn-bg); border-bottom-color: var(--warn); }
+.vband.ocupado b { color: var(--warn); }
+.vband.ocupado .vbig { background: var(--warn); }
+.vband.ocupado .btn:disabled { opacity: 1; border-color: var(--warn); color: var(--warn); background: transparent; cursor: not-allowed; }
+.vband.ocupado .vbig svg { width: 20px; height: 20px; stroke-width: 2.2; }

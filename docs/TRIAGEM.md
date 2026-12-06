@@ -207,6 +207,9 @@ O pop-up do registro (Registros, Vídeo Ao Vivo, Mapa…) usa o mesmo layout da 
 - **Triar agora (T):** aparece quando o registro está no passivo e a pessoa tem Passivo · agir. Abre `/triagem/passivo?triar=<id>` em tela cheia, já com o registro preso a ela (`POST /api/triagem/pegar {tipo, id}`).
 - **Revisar agora (T):** aparece quando o registro está validado e aguardando revisão, a pessoa tem Revisão · agir e não foi ela quem validou. Abre a tela Revisão do mesmo jeito.
 - **Registro já pego:** se outra pessoa pegou antes, a tela avisa ("já não está no passivo") e fica na lista.
+- **Com outra pessoa:** se o registro está em análise ou em revisão com outro usuário, o pop-up ganha uma **borda âmbar grossa**. No lugar do botão aparece a faixa "Sendo triado por <nome> (<usuário>)", com a origem (ao vivo, passivo ou revisão) e o horário. O pop-up fica só para olhar: não corrige a placa nem oculta áreas.
+- **Atualização automática:** o pop-up se atualiza a cada aviso da triagem (WebSocket `triagem`). Quando a pessoa solta o registro sem decidir, a borda some e o "Triar agora" volta sozinho.
+- **Com você:** se o registro já está com quem abriu o pop-up, o botão vira **Continuar triagem** e volta para a tela onde ele estava (ao vivo, Passivo ou Revisão).
 
 ## 6. Descarte
 
