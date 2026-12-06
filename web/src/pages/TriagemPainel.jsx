@@ -6,6 +6,7 @@ import { bus, useApp } from '../App.jsx';
 import { AN_ICON, Head, Icon, TriBadge, fmtDT, fmtTempo, groupOf } from '../ui.jsx';
 import EventModal from '../components/EventModal.jsx';
 import { BarraFila, PrazoChip } from '../components/Triagem.jsx';
+import ExportarTriagem, { IconePlanilha } from '../components/ExportarTriagem.jsx';
 
 const ST = {
   disponivel: ['st-ok', 'Disponível'], em_analise: ['st-acc', 'Em análise'], em_revisao: ['st-acc', 'Em revisão'], pausa: ['st-warn', 'Pausa'],
@@ -18,6 +19,7 @@ export default function TriagemPainel() {
   const [dias, setDias] = useState(1);
   const [d, setD] = useState(null);
   const [aberto, setAberto] = useState(null);
+  const [exportar, setExportar] = useState(false);
   const ler = useCallback(() => api(`/triagem/painel?dias=${dias}`).then(setD).catch((e) => toast(e.message, 'bad')), [dias, toast]);
   useEffect(() => { ler(); }, [ler]);
   useEffect(() => {
@@ -37,7 +39,9 @@ export default function TriagemPainel() {
       <Head crumb="Triagem" title="Painel da triagem">
         {d && !d.equipe && <span className="badge st-mute">Só os seus números</span>}
         <div className="segtabs">{[[1, 'Hoje'], [7, '7 dias'], [30, '30 dias']].map(([v, n]) => <button key={v} className={dias === v ? 'on' : ''} onClick={() => setDias(v)}>{n}</button>)}</div>
+        <button className="btn" onClick={() => setExportar(true)} title="Baixar em Excel as decisões (validados, aprovados, descartados…) de um período"><IconePlanilha />Exportar Excel</button>
       </Head>
+      {exportar && <ExportarTriagem dias={dias} onClose={() => setExportar(false)} />}
       <BarraFila />
       {!d ? <div className="panel empty">Carregando…</div> : (
         <>

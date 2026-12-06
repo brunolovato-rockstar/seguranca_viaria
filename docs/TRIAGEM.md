@@ -313,6 +313,27 @@ As métricas do Painel saem só da trilha, sem cronômetro à parte:
 
 Com "Painel da triagem" no nível **ver**, a pessoa vê só os próprios números; no nível **agir**, vê a equipe toda.
 
+### 9.1 Exportar as decisões (Excel)
+
+Fica no **Painel da triagem**, no botão **Exportar Excel** ao lado de Hoje / 7 dias / 30 dias. A janela pede três coisas:
+
+- **Período:** hoje, ontem, 7 dias, 30 dias ou outro período, com no máximo 1 ano.
+- **De quem:**
+  - com Painel · agir (supervisor), a equipe toda, só as próprias decisões ou um agente;
+  - com Painel · ver (agente, revisor), só as próprias decisões. O servidor garante isso mesmo que a URL seja alterada.
+- **Decisões:** validados (1ª etapa), aprovados na revisão, descartados, devolvidos e pulados.
+
+Rota: `GET /api/triagem/exportar?de=AAAA-MM-DD&ate=AAAA-MM-DD&usuario=todos|eu|<id>&decisoes=validado,aprovado,descartado,devolvido,pulado`. Ela devolve um `.xlsx` gerado sem dependência nova (`services/xlsx.js`, zip "stored"). As opções de quem vêm de `GET /api/triagem/exportar/opcoes`.
+
+| Aba | Conteúdo |
+| --- | --- |
+| Decisões | Uma linha por decisão: data/hora, agente, usuário, decisão, etapa, origem (ao vivo, passivo, passivo em grupo, revisão), tempo de análise (s), registro, infração, grupo, ocorrido em, placa, placa lida pela câmera (quando corrigida), câmera, local, faixa, velocidade, motivo do descarte, observação, situação atual e lote |
+| Resumo por agente | Período, filtros, quem gerou e quando; por agente, validados, aprovados, descartados, devolvidos, pulados, total e tempos médios da 1ª etapa e da revisão |
+
+- **Valores:** datas e números vão como valores de verdade, então o Excel ordena, filtra e soma.
+- **Planilha:** o cabeçalho tem filtro e a 1ª linha fica congelada.
+- **Limite:** 100 mil decisões por arquivo. Acima disso, a tela pede um período menor ou um agente só.
+
 ## 10. Imagem: ajuste e áreas ocultadas
 
 Na tela do registro (ao vivo, passivo, revisão e Registros) a barra sobre a foto tem duas ferramentas.
@@ -409,6 +430,7 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | --- | --- |
 | Estados, fila, distribuição, decisões, lotes, prazo | `server/src/services/triagem.js` |
 | Rotas `/api/triagem/*` | `server/src/routes/triagem.js` |
+| Exportar Excel (decisões) | rota `/exportar` em `routes/triagem.js`, `server/src/services/xlsx.js`, `web/src/components/ExportarTriagem.jsx` |
 | Perfis: itens, perfis padrão, regras | `server/src/permissoes.js` |
 | Login e permissão (`requireAuth`, `exige`, `pode`) | `server/src/auth.js` |
 | Usuários e perfis (`/api/usuarios`, `/api/perfis`) | `server/src/routes/usuarios.js` |
@@ -434,6 +456,7 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | `POST /descartar-grupo {ids, motivo_id, obs}` | Passivo · agir |
 | `POST /:id/reabrir` | Reabrir descartados |
 | `GET /painel?dias=` | Painel · ver (o seu) / agir (equipe) |
+| `GET /exportar?de&ate&usuario&decisoes` · `GET /exportar/opcoes` | Painel · ver (o seu) / agir (equipe ou um agente) |
 | `GET /lotes` · `GET /lotes/:id` · `POST /lotes/:id/fechar` | Lotes · ver / agir |
 | `GET /motivos` · `POST/PUT /motivos` | logado / Regras · agir |
 | `GET/PUT/DELETE /regras/:chave` | Regras · ver / agir |

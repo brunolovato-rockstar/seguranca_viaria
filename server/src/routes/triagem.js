@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import * as T from '../services/triagem.js';
 import { listarConfiguracoes, alterarConfiguracao, restaurarConfiguracao } from '../services/configuracoes.js';
 import { consultarVeiculo } from '../services/cadastroVeiculo.js';
+import { planilha } from '../services/xlsx.js';
 
 export const triagemRouter = express.Router();
 
@@ -220,3 +221,116 @@ triagemRouter.delete('/regras/:chave', exige('triagem_regras', 'agir'), envolve(
   res.json(await regrasLista());
 }));
 
+
+// ---------- exportação das decisões (Excel) ----------
+// Painel · ver: só as próprias decisões. Painel · agir: qualquer agente ou a equipe toda.
+// Uma linha por decisão (validar, aprovar, descartar, devolver, pular), com o registro e o tempo de análise.
+const DECISOES = {
+  validado: "(l.estado_de='analise' AND l.estado_para IN ('validado','aprovado'))",
+  aprovado: "(l.estado_de='revisao' AND l.estado_para='aprovado')",
+  descartado: "(l.estado_para='descartado' AND l.acao='Descartado')",
+  devolvido: "(l.acao IN ('Devolvido','Devolvido à 1ª etapa'))",
+  pulado: "(l.acao='Pulado')",
+};
+const DIA_RX = /^\d{4}-\d{2}-\d{2}$/;
+const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+triagemRouter.get('/exportar/opcoes', exige('triagem_painel'), envolve(async (req, res) => {
+  const equipe = pode(req.user, 'triagem_painel', 'agir');
+  const usuarios = equipe
+    ? await q(`SELECT DISTINCT u.id, u.usuario, u.nome FROM usuarios u
+        WHERE u.ativo=1 OR u.id IN (SELECT DISTINCT usuario_id FROM evento_log WHERE estado_para IS NOT NULL AND usuario_id IS NOT NULL)
+        ORDER BY u.nome`)
+    : [{ id: req.user.id, usuario: req.user.usuario, nome: req.user.nome }];
+  res.json({ equipe, usuarios });
+}));
+
+triagemRouter.get('/exportar', exige('triagem_painel'), envolve(async (req, res) => {
+  const equipe = pode(req.user, 'triagem_painel', 'agir');
+  const de = DIA_RX.test(req.query.de || '') ? req.query.de : hojeIso();
+  const ate = DIA_RX.test(req.query.ate || '') ? req.query.ate : de;
+  if (ate < de) return res.status(400).json({ erro: 'A data final é antes da inicial.' });
+  if ((new Date(ate) - new Date(de)) / 86400000 > 366) return res.status(400).json({ erro: 'Período máximo: 1 ano.' });
+  // quem: sem permissão de equipe, sempre a própria pessoa
+  let usuarioId = null;
+  if (!equipe || req.query.usuario === 'eu') usuarioId = req.user.id;
+  else if (req.query.usuario && req.query.usuario !== 'todos') usuarioId = Number(req.query.usuario) || req.user.id;
+  const tipos = String(req.query.decisoes || Object.keys(DECISOES).join(',')).split(',').filter((k) => DECISOES[k]);
+  if (!tipos.length) return res.status(400).json({ erro: 'Escolha ao menos um tipo de decisão.' });
+
+  const params = [`${de} 00:00:00`, `${ate} 23:59:59.999`];
+  if (usuarioId) params.push(usuarioId);
+  const LIMITE = 100000;
+  const linhas = await q(`SELECT l.id lid, l.criado_em, l.usuario_id, l.usuario_txt, u.nome usuario_nome, l.acao, l.estado_de, l.estado_para,
+      l.duracao_s, l.motivo, l.detalhe,
+      (SELECT x.detalhe FROM evento_log x WHERE x.evento_id=l.evento_id AND x.acao='Em análise' AND x.id<l.id ORDER BY x.id DESC LIMIT 1) origem,
+      e.id, e.chave, a.nome analitico, a.grupo, e.ocorrido_em, e.placa, e.placa_ocr, e.placa_confianca, e.faixa, e.velocidade,
+      e.triagem, e.lote_id, c.codigo camera_codigo, c.nome camera_nome, c.rodovia, c.km
+    FROM evento_log l JOIN eventos e ON e.id=l.evento_id
+    LEFT JOIN usuarios u ON u.id=l.usuario_id LEFT JOIN analiticos a ON a.chave=e.chave LEFT JOIN cameras c ON c.id=e.camera_id
+    WHERE l.criado_em BETWEEN ? AND ? AND l.usuario_id IS NOT NULL ${usuarioId ? 'AND l.usuario_id=?' : ''}
+      AND (${tipos.map((k) => DECISOES[k]).join(' OR ')})
+    ORDER BY l.criado_em, l.id LIMIT ${LIMITE + 1}`, params);
+  if (linhas.length > LIMITE) return res.status(400).json({ erro: `Mais de ${LIMITE.toLocaleString('pt-BR')} decisões no período. Diminua o período ou filtre por agente.` });
+
+  const SITUACAO = { na: '—', fila: 'Na fila ao vivo', analise: 'Em análise', pendente: 'Passivo', validado: 'Aguardando revisão', revisao: 'Em revisão', aprovado: 'Aprovado', descartado: 'Descartado' };
+  const GRUPO = { cond: 'Comportamento do condutor', moto: 'Motociclista', circ: 'Circulação', traf: 'Tráfego e leitura' };
+  const tipoDe = (l) => (l.acao === 'Pulado' ? 'pulado' : /^Devolvido/.test(l.acao) ? 'devolvido' : l.estado_para === 'descartado' ? 'descartado'
+    : l.estado_de === 'revisao' ? 'aprovado' : 'validado');
+  const origemDe = (l) => (l.estado_de === 'revisao' ? 'Revisão' : l.estado_de === 'pendente' ? 'Passivo (em grupo)' : l.origem === 'Triagem ao vivo' ? 'Ao vivo' : l.origem ? 'Passivo' : '—');
+  const obsDe = (l) => (['descartado', 'devolvido', 'pulado'].includes(tipoDe(l)) ? l.detalhe : null);
+
+  const decisoes = linhas.map((l) => [
+    l.criado_em, l.usuario_nome || l.usuario_txt, l.usuario_txt, l.acao, l.estado_de === 'revisao' ? '2ª (revisão)' : '1ª', origemDe(l),
+    l.duracao_s != null && l.estado_de !== 'pendente' ? Number(l.duracao_s) : null,
+    l.id, l.analitico || l.chave, GRUPO[l.grupo] || l.grupo || '', l.ocorrido_em, l.placa || '', l.placa_ocr ? (l.placa_ocr === 'NAO_LIDA' ? 'não lida' : l.placa_ocr) : '',
+    l.camera_codigo ? `${l.camera_codigo}${l.camera_nome ? ` · ${l.camera_nome}` : ''}` : '', l.rodovia ? `${l.rodovia}${l.km != null ? ` km ${String(l.km).replace('.', ',')}` : ''}` : '',
+    l.faixa, l.velocidade, l.motivo || '', obsDe(l) || '', SITUACAO[l.triagem] || l.triagem || '', l.lote_id,
+  ]);
+
+  // resumo por agente
+  const por = new Map();
+  for (const l of linhas) {
+    const k = l.usuario_id;
+    if (!por.has(k)) por.set(k, { nome: l.usuario_nome || l.usuario_txt, usuario: l.usuario_txt, validado: 0, aprovado: 0, descartado: 0, devolvido: 0, pulado: 0, t1: [], t2: [] });
+    const r = por.get(k); const t = tipoDe(l); r[t] += 1;
+    if (l.duracao_s != null && ['validado', 'aprovado', 'descartado'].includes(t) && l.estado_de !== 'pendente') (l.estado_de === 'revisao' ? r.t2 : r.t1).push(Number(l.duracao_s));
+  }
+  const media = (a) => (a.length ? Math.round((a.reduce((s, v) => s + v, 0) / a.length) * 10) / 10 : null);
+  const resumo = [...por.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map((r) => [
+    r.nome, r.usuario, r.validado, r.aprovado, r.descartado, r.devolvido, r.pulado, r.validado + r.aprovado + r.descartado + r.devolvido + r.pulado, media(r.t1), media(r.t2),
+  ]);
+  const br = (iso) => iso.split('-').reverse().join('/');
+  const quem = usuarioId ? (linhas[0]?.usuario_nome || (usuarioId === req.user.id ? req.user.nome : `usuário #${usuarioId}`)) : 'Equipe toda';
+  const NOMES = { validado: 'validados', aprovado: 'aprovados na revisão', descartado: 'descartados', devolvido: 'devolvidos', pulado: 'pulados' };
+
+  const buf = planilha({ abas: [
+    { nome: 'Decisões', colunas: [
+      { titulo: 'Data/hora da decisão', tipo: 'data', largura: 20 }, { titulo: 'Agente', largura: 22 }, { titulo: 'Usuário', largura: 14 },
+      { titulo: 'Decisão', largura: 20 }, { titulo: 'Etapa', largura: 12 }, { titulo: 'Origem', largura: 18 }, { titulo: 'Tempo de análise (s)', tipo: 'decimal', largura: 12 },
+      { titulo: 'Registro', tipo: 'numero', largura: 10 }, { titulo: 'Infração', largura: 30 }, { titulo: 'Grupo', largura: 24 }, { titulo: 'Ocorrido em', tipo: 'data', largura: 20 },
+      { titulo: 'Placa', largura: 10 }, { titulo: 'Placa lida pela câmera (corrigida)', largura: 16 }, { titulo: 'Câmera', largura: 26 }, { titulo: 'Local', largura: 18 },
+      { titulo: 'Faixa', tipo: 'numero', largura: 7 }, { titulo: 'Velocidade (km/h)', tipo: 'decimal', largura: 10 }, { titulo: 'Motivo do descarte', largura: 26 },
+      { titulo: 'Observação', largura: 34 }, { titulo: 'Situação atual', largura: 18 }, { titulo: 'Lote', tipo: 'numero', largura: 8 },
+    ], linhas: decisoes },
+    { nome: 'Resumo por agente', antes: [
+      ['Triagem · decisões exportadas'],
+      ['Período', de === ate ? br(de) : `${br(de)} a ${br(ate)}`],
+      ['Quem', quem],
+      ['Decisões', tipos.map((k) => NOMES[k]).join(', ')],
+      ['Total', String(linhas.length)],
+      ['Gerado em', new Date().toLocaleString('pt-BR')],
+      ['Gerado por', `${req.user.nome} (${req.user.usuario})`],
+      [],
+    ], colunas: [
+      { titulo: 'Agente', largura: 24 }, { titulo: 'Usuário', largura: 14 }, { titulo: 'Validados (1ª etapa)', tipo: 'numero', largura: 12 },
+      { titulo: 'Aprovados (revisão)', tipo: 'numero', largura: 12 }, { titulo: 'Descartados', tipo: 'numero', largura: 12 }, { titulo: 'Devolvidos', tipo: 'numero', largura: 11 },
+      { titulo: 'Pulados', tipo: 'numero', largura: 9 }, { titulo: 'Total', tipo: 'numero', largura: 9 },
+      { titulo: 'Tempo médio 1ª etapa (s)', tipo: 'decimal', largura: 14 }, { titulo: 'Tempo médio revisão (s)', tipo: 'decimal', largura: 14 },
+    ], linhas: resumo },
+  ] });
+  const arq = `triagem_${de}${ate !== de ? `_a_${ate}` : ''}${usuarioId ? `_${(linhas[0]?.usuario_txt || req.user.usuario).replace(/[^\w.-]/g, '')}` : ''}.xlsx`;
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${arq}"`);
+  res.send(buf);
+}));
