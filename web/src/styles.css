@@ -1256,6 +1256,11 @@ td .im .im-vid svg { width: 11px; height: 11px; }
 .side a .side-n { margin-left: auto; font-style: normal; font-size: 11px; font-weight: 600; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--acc-bg); color: var(--blue); text-align: center; line-height: 18px; }
 .side a .side-n.bad { background: var(--bad); color: #fff; }
 .app.collapsed .side a .side-n { display: none; }
+/* título do grupo no menu: faixa com fundo, para não se confundir com os itens */
+.side .side-g h6 { margin: 14px 0 4px; padding: 6px 10px; border-radius: 4px; background: var(--mute-bg); color: var(--muted); font-weight: 700; font-size: 10.5px; letter-spacing: .07em; }
+.side .side-g:first-child h6 { margin-top: 0; padding-top: 6px; }
+.side .side-g.tri h6 { color: var(--blue); } /* fundo neutro: o azul de fundo é só do item ativo */
+.app.collapsed .side-g + .side-g { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .form .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); cursor: pointer; }
 .form .chk input { width: 15px; height: 15px; accent-color: var(--blue); }
 .btn.danger { color: var(--bad); border-color: var(--bad); }
