@@ -343,6 +343,7 @@ Na tela do registro (ao vivo, passivo, revisão e Registros) a barra sobre a fot
 - Atalhos: Normal, Noite, Contraluz, Realçar.
 - Controles: brilho, contraste e cor (30–300 %), mais nitidez, que realça bordas e placa.
 - Na tela cheia da triagem abre como painel à esquerda, na faixa preta que sobra ao lado da foto (a foto é limitada pela altura, então não encolhe). No registro comum (Registros) vira uma faixa logo abaixo da barra. Nunca fica por cima da foto.
+- **Um ajuste por foto.** Com duas fotos (foto do evento e complementar, ou entrada A e saída B da velocidade média), o painel tem a escolha **Foto**. Também dá para clicar na foto que vai ser ajustada, que ganha contorno azul. Uma pode ter sido tirada de dia e a outra de noite. O botão **Usar também em …** copia o ajuste para a outra foto. O vídeo usa o ajuste da foto do evento.
 - Vale só na tela de quem ajustou, como filtro do navegador. Fica guardado no navegador (`sv_img_ajuste`) para os próximos registros. Também vale para o vídeo e para a tela cheia.
 - Não altera a foto original nem a que vai para a PRF.
 
@@ -353,6 +354,7 @@ Na tela do registro (ao vivo, passivo, revisão e Registros) a barra sobre a fot
 - As áreas ficam em `evento_imagens.tarjas` (JSON `[{x,y,w,h}]`, frações de 0 a 1 da foto), no máximo 30 por foto. **O arquivo original nunca muda.**
 - Cada alteração entra na trilha do registro como "Áreas ocultadas na foto".
 - Na tela, a área aparece borrada para todos.
+- **Velocidade média:** dá para ocultar áreas nas duas fotos, A e B, cada uma com as suas. A infração guarda cópias das fotos das passagens, que são as que vão para a PRF, e as áreas ficam nessas cópias. Os registros LPR de cada passagem não mudam.
 
 **Envio à PRF.** Com a flag `triagemTarjaPrf` ligada (padrão), a API da PRF (`GET /api/prf/v1/registros/:id/imagens/:n.jpg`) entrega uma cópia da foto com as áreas borradas.
 

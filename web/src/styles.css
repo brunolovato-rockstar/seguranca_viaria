@@ -1553,9 +1553,12 @@ tr.inativo td { opacity: .55; }
 /* velocidade média na tela cheia: as duas fotos (A e B) ocupam a altura que sobra */
 .cheia .dt-col-midia > .vm-pts { flex: 1; min-height: 0; padding-top: 10px; }
 .cheia .vm-pt-col { min-height: 0; }
-.cheia .vm-pt-col .zbox { flex: 1; min-height: 0; }
-.cheia .vm-pt-col .zbox-in { height: 100%; }
-.cheia .vm-pt-col .zbox img { height: 100%; max-height: none; }
+.cheia .dt-col-midia > .vm-pts { grid-template-rows: minmax(0, 1fr); }
+/* a caixa preta ocupa a altura que sobra; a foto fica do tamanho exato dela dentro (sem faixa preta embutida),
+   para as áreas ocultadas e o zoom baterem com a foto. --vm-img-h = altura da caixa, medida no EventModal */
+.cheia .vm-pt-col .zbox { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.cheia .vm-pt-col .zbox-in { max-width: 100%; }
+.cheia .vm-pt-col .zbox img { width: auto; height: auto; max-width: 100%; max-height: var(--vm-img-h, 40vh); }
 .cheia .dt-col-midia > .vm-res { margin-top: 10px; flex: none; }
 .modal.cheia:not(.embutido) > .dt-head .dt-ic { display: grid; }
 .modal.cheia:not(.embutido) > .dt-head .dt-tt h2 { font-size: 20px; }
@@ -1586,3 +1589,32 @@ tr.inativo td { opacity: .55; }
 .exp-nota { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin: 0; }
 .ic-planilha { width: 18px; height: 18px; flex: none; }
 .panel-h .ic-planilha { width: 20px; height: 20px; }
+/* ajuste por foto (duas fotos: evento e complementar, ou entrada A e saída B) */
+.aj-alvo { display: inline-flex; align-items: center; gap: 8px; }
+.aj-alvo > small { font-size: 12px; color: var(--muted); }
+.aj-alvos { display: inline-flex; border: 1px solid var(--line2); border-radius: 4px; overflow: hidden; }
+.dt-midia .aj-alvos button { height: 26px; padding: 0 10px; border: 0; border-radius: 0; border-right: 1px solid var(--line2); gap: 5px; }
+.dt-midia .aj-alvos button:last-child { border-right: 0; }
+.dt-midia .aj-alvos button.on { background: var(--blue); color: #fff; } .dt-midia .aj-alvos button.on .aj-dot { background: #fff; }
+.dt-midia button.aj-copiar { height: 26px; padding: 0 10px; font-size: 12px; }
+.cheia .aj-alvo { flex-direction: column; align-items: stretch; gap: 5px; }
+.cheia .aj-alvo > small { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.cheia .aj-alvos { display: grid; grid-template-columns: 1fr 1fr; }
+.cheia .dt-midia .aj-alvos button { justify-content: center; padding: 0 6px; font-size: 12px; white-space: nowrap; overflow: hidden; }
+.cheia .dt-midia button.aj-copiar { justify-content: center; white-space: normal; height: auto; min-height: 28px; padding: 4px 8px; text-align: center; }
+/* foto que está sendo ajustada: contorno azul; a outra fica clicável */
+[data-alvo] { cursor: pointer; }
+[data-alvo="1"] .zbox { outline: 3px solid var(--blue); outline-offset: -3px; }
+.dt-imgs .cap[data-alvo="1"] .zbox { outline-offset: -3px; }
+/* velocidade média em coluna estreita (tela de 1366 px, painel de ajuste aberto): o quadro do cálculo quebra em 2 linhas */
+.cheia .dt-col-midia { container-type: inline-size; container-name: midia; }
+@container midia (max-width: 760px) {
+  .vm-res { grid-template-columns: 1.1fr 1.3fr 1fr; margin: 0 12px 8px; }
+  .vm-res > div { padding: 7px 10px; }
+  .vm-res > div:nth-child(3) { border-right: 0; }
+  .vm-res > div:nth-child(4) { border-top: 1px solid var(--line); }
+  .vm-res > .btn { grid-column: 2 / -1; justify-self: start; margin: 0 10px; }
+  .vm-res-v b { font-size: 22px; }
+  .vm-pts { gap: 8px; padding: 0 12px 10px; }
+  .vm-pt-h .muted { display: none; }
+}

@@ -86,6 +86,19 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
   const comigo = preso && ev.triagem_usuario_id === user.id;
   // com outra pessoa na triagem, o pop-up fica só para olhar (placa e áreas ocultadas são de quem está triando)
   const podeAlterar = (pode('registros', 'agir') && !comOutro) || comigo;
+  // velocidade média na tela cheia: a altura da foto A/B é a da caixa preta (que ocupa o que sobra na coluna)
+  const ehVm = ev?.chave === 'vel_media';
+  useEffect(() => {
+    const col = colMidia.current;
+    if (!cheia || !ehVm || !col) return undefined;
+    const zb = col.querySelector('.vm-pt-col .zbox');
+    if (!zb) return undefined;
+    const medir = () => col.style.setProperty('--vm-img-h', `${zb.clientHeight}px`);
+    medir();
+    const ro = new ResizeObserver(medir); ro.observe(zb);
+    return () => ro.disconnect();
+  }, [cheia, ehVm, temEv, cur]);
+
   // atalho para a triagem: abre este registro direto no Passivo (1ª etapa) ou na Revisão (2ª etapa).
   // Se outra pessoa está com ele, o pop-up ganha uma borda âmbar e a faixa diz quem é (sem botão até ela soltar).
   const triarEm = embutido || !ev || !triagemAtiva ? null
@@ -107,10 +120,14 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
     return () => { bus.removeEventListener('triagem', on); clearTimeout(t); };
   }, [vivo, load]);
 
-  // ajuste da imagem (brilho, contraste…): só na tela, fica guardado no navegador para os próximos registros
-  const [ajuste, setAjusteSt] = useState(() => { try { return { ...AJUSTE0, ...JSON.parse(localStorage.getItem('sv_img_ajuste') || '{}') }; } catch { return AJUSTE0; } });
-  const setAjuste = (a) => { setAjusteSt(a); try { localStorage.setItem('sv_img_ajuste', JSON.stringify(a)); } catch { /* ok */ } };
-  const filtro = filtroDe(ajuste);
+  // ajuste da imagem (brilho, contraste…): só na tela, um por foto (posição 0 = foto do evento ou entrada A,
+  // 1 = outra foto ou saída B: uma pode ser de dia e a outra de noite). Fica guardado no navegador para os próximos registros.
+  const [ajustes, setAjustesSt] = useState(lerAjustes);
+  const [alvo, setAlvo] = useState(0); // foto que o painel está ajustando
+  const setAjuste = (a, k = alvo) => setAjustesSt((l) => { const n = [...l]; n[k] = a; try { localStorage.setItem('sv_img_ajustes', JSON.stringify(n)); } catch { /* ok */ } return n; });
+  const filtros = [filtroDe(ajustes[0]), filtroDe(ajustes[1])];
+  const [ajAberto, setAjAbertoSt] = useState(() => { try { return localStorage.getItem('sv_img_ajuste_aberto') === '1'; } catch { return false; } });
+  const setAjAberto = (v) => { setAjAbertoSt(v); try { localStorage.setItem('sv_img_ajuste_aberto', v ? '1' : '0'); } catch { /* ok */ } };
   // áreas ocultadas (motorista, passageiros): o original não muda; a PRF recebe borrado se a regra estiver ligada
   const [desenhar, setDesenhar] = useState(false);
   useEffect(() => { setDesenhar(false); }, [cur]);
@@ -165,13 +182,21 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
   const dados = lerDados(ev);
   const vm = ev?.chave === 'vel_media' ? dados.vel_media : null; // infração de velocidade média: entrada + saída
   const provaDe = dados.prova_de || null;                         // passagem usada como prova de uma infração
+  // velocidade média: a infração guarda cópias das fotos de A e B (é o que vai para a PRF); as áreas ocultadas ficam nelas
+  const vmImgs = vm ? [vm.entrada, vm.saida].map((p) => (p.imagens[0] && ev.imagens.find((i) => i.url === p.imagens[0])) || null) : [];
   const fotos = vm ? [
-    vm.entrada.imagens[0] && { filtro, src: media(vm.entrada.imagens[0]), label: `Entrada (A) · ${vm.entrada.camera_codigo} · ${fmtT(vm.entrada.em)}` },
-    vm.saida.imagens[0] && { filtro, src: media(vm.saida.imagens[0]), label: `Saída (B) · ${vm.saida.camera_codigo} · ${fmtT(vm.saida.em)}` },
+    vm.entrada.imagens[0] && { filtro: filtros[0], tarjas: vmImgs[0]?.tarjas, src: media(vm.entrada.imagens[0]), label: `Entrada (A) · ${vm.entrada.camera_codigo} · ${fmtT(vm.entrada.em)}` },
+    vm.saida.imagens[0] && { filtro: filtros[1], tarjas: vmImgs[1]?.tarjas, src: media(vm.saida.imagens[0]), label: `Saída (B) · ${vm.saida.camera_codigo} · ${fmtT(vm.saida.em)}` },
   ].filter(Boolean) : [
-    imgEvento && { src: media(imgEvento.url), label: lblEvento, bbox: bboxStyle && { ...bboxStyle, borderColor: g.c }, filtro, tarjas: imgEvento.tarjas },
-    imgOutra && { src: media(imgOutra.url), label: lblOutra, filtro, tarjas: imgOutra.tarjas },
+    imgEvento && { src: media(imgEvento.url), label: lblEvento, bbox: bboxStyle && { ...bboxStyle, borderColor: g.c }, filtro: filtros[0], tarjas: imgEvento.tarjas },
+    imgOutra && { src: media(imgOutra.url), label: lblOutra, filtro: filtros[1], tarjas: imgOutra.tarjas },
   ].filter(Boolean);
+  // fotos que o painel de ajuste pode escolher (com uma foto só, não aparece a escolha)
+  const alvos = vm ? (vm.entrada.imagens[0] && vm.saida.imagens[0] ? ['A · Entrada', 'B · Saída'] : null) : imgOutra ? ['Foto do evento', imgOutra.tipo === 'placa' ? 'Recorte da placa' : 'Complementar'] : null;
+  const alvoEf = alvos ? alvo : 0;
+  const podeOcultar = podeAlterar && !(verVideo && ev?.clipe_url) && (!vm || vmImgs.some(Boolean));
+  // clicar numa foto com o painel aberto escolhe essa foto para o ajuste
+  const marcarAlvo = (k) => (ajAberto && alvos ? { onMouseDownCapture: () => setAlvo(k), 'data-alvo': alvoEf === k ? '1' : '0' } : {});
 
   useEffect(() => {
     const k = (e) => {
@@ -185,7 +210,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
         if (e.key === 'm' || e.key === 'M') { vid.marcar(); return; }
       }
       if (e.key === 'z' || e.key === 'Z') { if (imgEvento || imgOutra) setZoom(0); return; }
-      if ((e.key === 'o' || e.key === 'O') && podeAlterar && !vm) { setVerVideo(false); setDesenhar((x) => !x); return; }
+      if ((e.key === 'o' || e.key === 'O') && podeAlterar && (!vm || vmImgs.some(Boolean))) { setVerVideo(false); setDesenhar((x) => !x); return; }
       if (embutido) return; // na triagem, as outras teclas são das decisões (AcoesTriagem)
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowLeft' && prev) setCur(prev);
@@ -195,7 +220,7 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [prev, next, validar, triar, onClose, zoom, quadro, verVideo, ev, imgEvento, imgOutra, embutido, podeAlterar, vm]);
+  }, [prev, next, validar, triar, onClose, zoom, quadro, verVideo, ev, imgEvento, imgOutra, embutido, podeAlterar, vm, vmImgs]);
 
   const corrigida = !!ev?.placa_ocr;
   const importado = (() => { try { const d = typeof ev?.dados === 'string' ? JSON.parse(ev.dados) : ev?.dados; return d?.importado || null; } catch { return null; } })();
@@ -237,13 +262,13 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                   </>}
                   {semClipe && <span className="dt-midia-motivo">{semClipe}</span>}
                   <span className="dt-midia-sp" />
-                  <FerramentasImagem ajuste={ajuste} setAjuste={setAjuste} desenhar={desenhar} setDesenhar={setDesenhar}
-                    podeOcultar={podeAlterar && !vm && !(verVideo && ev.clipe_url)} nTarjas={nTarjas} />
+                  <FerramentasImagem ajustes={ajustes} setAjuste={setAjuste} alvo={alvoEf} setAlvo={setAlvo} alvos={verVideo && ev.clipe_url ? null : alvos}
+                    aberto={ajAberto} setAberto={setAjAberto} desenhar={desenhar} setDesenhar={setDesenhar} podeOcultar={podeOcultar} nTarjas={nTarjas} />
                 </div>
               )}
               {ev.clipe_url && (
                 <div className="dt-clipe-wrap" style={verVideo ? undefined : { display: 'none' }}>
-                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} filtro={filtro} />
+                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} filtro={filtros[0]} />
                 </div>
               )}
               {verVideo && ev.clipe_url ? null : vm ? (
@@ -258,10 +283,12 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                   {vm.aproximado && <div className="vm-aprox-band"><b>Pareamento aproximado:</b> a placa foi lida como <span className="mono">{vm.entrada.placa}</span> na entrada e <span className="mono">{vm.saida.placa}</span> na saída (1 caractere diferente). Confira as duas fotos antes de validar.</div>}
                   <div className="vm-pts">
                     {[['A', 'Entrada', vm.entrada, 0], ['B', 'Saída', vm.saida, 1]].map(([k, nome, p, i]) => (
-                      <div key={k} className="vm-pt-col">
+                      <div key={k} className="vm-pt-col" {...marcarAlvo(i)}>
                         <div className="vm-pt-h"><span className="vm-pt">{k}</span><b>{nome}</b><span className="muted">{p.camera_codigo} · {fmtD(p.em)} {fmtT(p.em)}{p.faixa != null && ` · faixa ${p.faixa}`}</span>
                           <button className="btn sm" onClick={() => setCur(p.evento_id)} title="Abrir o registro LPR desta passagem">Registro #{p.evento_id}<Icon n="chevR" /></button></div>
-                        {p.imagens[0] ? <ZoomBox src={media(p.imagens[0])} alt={nome} filtro={filtro} onFull={() => setZoom(i)} /> : <span className="noimg">Sem imagem</span>}
+                        {p.imagens[0] ? <ZoomBox src={media(p.imagens[0])} alt={nome} filtro={filtros[i]} onFull={() => setZoom(i)}
+                          tarjas={vmImgs[i]?.tarjas} desenhar={desenhar && !!vmImgs[i]} onNovaTarja={(r) => mudarTarjas(vmImgs[i], [...(vmImgs[i].tarjas || []), r])}
+                          onRemoverTarja={(j) => mudarTarjas(vmImgs[i], vmImgs[i].tarjas.filter((_, x) => x !== j))} /> : <span className="noimg">Sem imagem</span>}
                         <div className="vm-pt-pl"><Plate p={p.placa} />{p.confianca != null && <span className="muted">{p.confianca}%</span>}</div>
                       </div>
                     ))}
@@ -269,17 +296,17 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                 </>
               ) : (
               <div className={`dt-imgs ${imgOutra ? '' : 'one'}`}>
-                <div className="cap"><i>{lblEvento}</i>
+                <div className="cap" {...marcarAlvo(0)}><i>{lblEvento}</i>
                   {imgEvento ? (
                     <ZoomBox src={media(imgEvento.url)} alt={lblEvento} bbox={bboxStyle && { ...bboxStyle, borderColor: g.c }} onFull={() => setZoom(0)}
-                      filtro={filtro} tarjas={imgEvento.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgEvento, [...(imgEvento.tarjas || []), r])}
+                      filtro={filtros[0]} tarjas={imgEvento.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgEvento, [...(imgEvento.tarjas || []), r])}
                       onRemoverTarja={(i) => mudarTarjas(imgEvento, imgEvento.tarjas.filter((_, j) => j !== i))} />
                   ) : <span className="noimg">Sem imagem neste evento</span>}
                 </div>
                 {imgOutra && (
-                  <div className="cap"><i>{lblOutra}</i>
+                  <div className="cap" {...marcarAlvo(1)}><i>{lblOutra}</i>
                     <ZoomBox src={media(imgOutra.url)} alt={lblOutra} onFull={() => setZoom(imgEvento ? 1 : 0)}
-                      filtro={filtro} tarjas={imgOutra.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgOutra, [...(imgOutra.tarjas || []), r])}
+                      filtro={filtros[1]} tarjas={imgOutra.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgOutra, [...(imgOutra.tarjas || []), r])}
                       onRemoverTarja={(i) => mudarTarjas(imgOutra, imgOutra.tarjas.filter((_, j) => j !== i))} />
                   </div>
                 )}
@@ -363,13 +390,13 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                   </>}
                   {semClipe && <span className="dt-midia-motivo">{semClipe}</span>}
                   <span className="dt-midia-sp" />
-                  <FerramentasImagem ajuste={ajuste} setAjuste={setAjuste} desenhar={desenhar} setDesenhar={setDesenhar}
-                    podeOcultar={podeAlterar && !vm && !(verVideo && ev.clipe_url)} nTarjas={nTarjas} />
+                  <FerramentasImagem ajustes={ajustes} setAjuste={setAjuste} alvo={alvoEf} setAlvo={setAlvo} alvos={verVideo && ev.clipe_url ? null : alvos}
+                    aberto={ajAberto} setAberto={setAjAberto} desenhar={desenhar} setDesenhar={setDesenhar} podeOcultar={podeOcultar} nTarjas={nTarjas} />
                 </div>
               )}
               {ev.clipe_url && (
                 <div className="dt-clipe-wrap" style={verVideo ? undefined : { display: 'none' }}>
-                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} filtro={filtro} />
+                  <ClipeInfracao key={ev.id} ev={ev} ativo={verVideo} ctl={clipe} onQuadro={setQuadro} onMarcar={podeAlterar ? marcarClipe : null} filtro={filtros[0]} />
                 </div>
               )}
               {verVideo && ev.clipe_url ? null : vm ? (
@@ -384,10 +411,12 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                   {vm.aproximado && <div className="vm-aprox-band"><b>Pareamento aproximado:</b> a placa foi lida como <span className="mono">{vm.entrada.placa}</span> na entrada e <span className="mono">{vm.saida.placa}</span> na saída (1 caractere diferente). Confira as duas fotos antes de validar.</div>}
                   <div className="vm-pts">
                     {[['A', 'Entrada', vm.entrada, 0], ['B', 'Saída', vm.saida, 1]].map(([k, nome, p, i]) => (
-                      <div key={k} className="vm-pt-col">
+                      <div key={k} className="vm-pt-col" {...marcarAlvo(i)}>
                         <div className="vm-pt-h"><span className="vm-pt">{k}</span><b>{nome}</b><span className="muted">{p.camera_codigo} · {fmtD(p.em)} {fmtT(p.em)}{p.faixa != null && ` · faixa ${p.faixa}`}</span>
                           <button className="btn sm" onClick={() => setCur(p.evento_id)} title="Abrir o registro LPR desta passagem">Registro #{p.evento_id}<Icon n="chevR" /></button></div>
-                        {p.imagens[0] ? <ZoomBox src={media(p.imagens[0])} alt={nome} filtro={filtro} onFull={() => setZoom(i)} /> : <span className="noimg">Sem imagem</span>}
+                        {p.imagens[0] ? <ZoomBox src={media(p.imagens[0])} alt={nome} filtro={filtros[i]} onFull={() => setZoom(i)}
+                          tarjas={vmImgs[i]?.tarjas} desenhar={desenhar && !!vmImgs[i]} onNovaTarja={(r) => mudarTarjas(vmImgs[i], [...(vmImgs[i].tarjas || []), r])}
+                          onRemoverTarja={(j) => mudarTarjas(vmImgs[i], vmImgs[i].tarjas.filter((_, x) => x !== j))} /> : <span className="noimg">Sem imagem</span>}
                         <div className="vm-pt-pl"><Plate p={p.placa} />{p.confianca != null && <span className="muted">{p.confianca}%</span>}</div>
                       </div>
                     ))}
@@ -395,17 +424,17 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                 </>
               ) : (
               <div className={`dt-imgs ${imgOutra ? '' : 'one'}`}>
-                <div className="cap"><i>{lblEvento}</i>
+                <div className="cap" {...marcarAlvo(0)}><i>{lblEvento}</i>
                   {imgEvento ? (
                     <ZoomBox src={media(imgEvento.url)} alt={lblEvento} bbox={bboxStyle && { ...bboxStyle, borderColor: g.c }} onFull={() => setZoom(0)}
-                      filtro={filtro} tarjas={imgEvento.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgEvento, [...(imgEvento.tarjas || []), r])}
+                      filtro={filtros[0]} tarjas={imgEvento.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgEvento, [...(imgEvento.tarjas || []), r])}
                       onRemoverTarja={(i) => mudarTarjas(imgEvento, imgEvento.tarjas.filter((_, j) => j !== i))} />
                   ) : <span className="noimg">Sem imagem neste evento</span>}
                 </div>
                 {imgOutra && (
-                  <div className="cap"><i>{lblOutra}</i>
+                  <div className="cap" {...marcarAlvo(1)}><i>{lblOutra}</i>
                     <ZoomBox src={media(imgOutra.url)} alt={lblOutra} onFull={() => setZoom(imgEvento ? 1 : 0)}
-                      filtro={filtro} tarjas={imgOutra.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgOutra, [...(imgOutra.tarjas || []), r])}
+                      filtro={filtros[1]} tarjas={imgOutra.tarjas} desenhar={desenhar} onNovaTarja={(r) => mudarTarjas(imgOutra, [...(imgOutra.tarjas || []), r])}
                       onRemoverTarja={(i) => mudarTarjas(imgOutra, imgOutra.tarjas.filter((_, j) => j !== i))} />
                   </div>
                 )}
@@ -618,18 +647,28 @@ function ClipeInfracao({ ev, ativo, ctl, onQuadro, onMarcar, filtro }) {
 // ---------- ajuste da imagem e áreas ocultadas ----------
 const AJUSTE0 = { b: 100, c: 100, s: 100, n: 0 };
 const PRESETS = [['Normal', AJUSTE0], ['Noite', { b: 170, c: 125, s: 90, n: 0 }], ['Contraluz', { b: 125, c: 150, s: 100, n: 1 }], ['Realçar', { b: 110, c: 135, s: 120, n: 1 }]];
+/** Ajustes guardados no navegador: [foto 0, foto 1]. Aceita o formato antigo (um ajuste só, vale para as duas). */
+function lerAjustes() {
+  try {
+    const l = JSON.parse(localStorage.getItem('sv_img_ajustes') || 'null');
+    if (Array.isArray(l)) return [0, 1].map((k) => ({ ...AJUSTE0, ...(l[k] || {}) }));
+    const um = JSON.parse(localStorage.getItem('sv_img_ajuste') || 'null');
+    if (um) return [{ ...AJUSTE0, ...um }, { ...AJUSTE0, ...um }];
+  } catch { /* storage indisponível */ }
+  return [AJUSTE0, AJUSTE0];
+}
 function filtroDe(a) {
   if (!a || (a.b === 100 && a.c === 100 && a.s === 100 && !a.n)) return undefined;
   return `brightness(${a.b}%) contrast(${a.c}%) saturate(${a.s}%)${a.n ? ' url(#sv-nitidez)' : ''}`;
 }
 
 /** Botões da barra de mídia: Ajustar imagem (só na tela) e Ocultar área (tarja no motorista/passageiro).
- *  O ajuste nunca cobre a foto: na tela cheia da triagem vira um painel à esquerda, na faixa preta que sobra ao lado
- *  da foto; no registro comum, uma faixa logo abaixo da barra. */
-function FerramentasImagem({ ajuste, setAjuste, desenhar, setDesenhar, podeOcultar, nTarjas }) {
-  const [aberto, setAberto] = useState(() => { try { return localStorage.getItem('sv_img_ajuste_aberto') === '1'; } catch { return false; } });
-  useEffect(() => { try { localStorage.setItem('sv_img_ajuste_aberto', aberto ? '1' : '0'); } catch { /* sem storage */ } }, [aberto]);
-  const mexido = !!filtroDe(ajuste);
+ *  O ajuste nunca cobre a foto: na tela cheia vira um painel à esquerda, na faixa preta que sobra ao lado
+ *  da foto; fora dela, uma faixa logo abaixo da barra. Com duas fotos, cada uma tem o seu ajuste (alvos). */
+function FerramentasImagem({ ajustes, setAjuste, alvo, setAlvo, alvos, aberto, setAberto, desenhar, setDesenhar, podeOcultar, nTarjas }) {
+  const ajuste = ajustes[alvo] || AJUSTE0;
+  const mexido = ajustes.some((a, k) => (k === 0 || alvos) && !!filtroDe(a));
+  const outro = alvo === 0 ? 1 : 0;
   const barra = (k, nome, min, max) => (
     <label className="aj-l" title={`${nome} · duplo clique volta a 100%`} onDoubleClick={() => setAjuste({ ...ajuste, [k]: 100 })}>
       <span>{nome}</span>
@@ -644,11 +683,21 @@ function FerramentasImagem({ ajuste, setAjuste, desenhar, setDesenhar, podeOcult
       {aberto && (
         <div className="aj-faixa">
           <div className="aj-tit"><b>Ajustar imagem</b><button className="aj-x" onClick={() => setAberto(false)} title="Fechar (o ajuste continua valendo)"><Icon n="x" /></button></div>
+          {alvos && (
+            <div className="aj-alvo">
+              <small>Foto</small>
+              <div className="aj-alvos">{alvos.map((n, k) => (
+                <button key={k} className={alvo === k ? 'on' : ''} onClick={() => setAlvo(k)} title="Cada foto tem o seu ajuste. Também dá para clicar na foto.">
+                  {n}{filtroDe(ajustes[k]) && <i className="aj-dot" />}</button>))}</div>
+            </div>
+          )}
           <div className="aj-pre">{PRESETS.map(([n, a]) => <button key={n} className={JSON.stringify(a) === JSON.stringify(ajuste) ? 'on' : ''} onClick={() => setAjuste(a)}>{n}</button>)}</div>
           {barra('b', 'Brilho', 30, 300)}
           {barra('c', 'Contraste', 30, 300)}
           {barra('s', 'Cor', 0, 250)}
           <label className="aj-chk" title="Realça bordas e a placa"><input type="checkbox" checked={!!ajuste.n} onChange={(e) => setAjuste({ ...ajuste, n: e.target.checked ? 1 : 0 })} />Nitidez</label>
+          {alvos && <button className="aj-copiar" onClick={() => setAjuste({ ...ajuste }, outro)} title={`Aplica este ajuste também em ${alvos[outro]}`}>
+            <Icon n="copy" />Usar também em {alvos[outro]}</button>}
           <small className="aj-nota">Só na sua tela. A foto original e a que vai para a PRF não mudam. Duplo clique na barra volta a 100%.</small>
         </div>
       )}
