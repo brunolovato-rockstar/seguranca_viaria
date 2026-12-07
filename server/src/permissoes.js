@@ -33,6 +33,7 @@ export const ITENS = [
   { grupo: 'Sistema', chave: 'usuarios', nome: 'Usuários', niveis: { ver: 'Ver', agir: 'Criar e editar' } },
   { grupo: 'Sistema', chave: 'integracao_prf', nome: 'Integração PRF', niveis: { agir: 'Gerenciar tokens' } },
   { grupo: 'Sistema', chave: 'configuracoes', nome: 'Configurações', niveis: { agir: 'Alterar' } },
+  { grupo: 'Sistema', chave: 'sugestoes', nome: 'Sugestões e melhorias', niveis: { ver: 'Ver as de todos', agir: 'Responder e mudar o status' } },
 ];
 export const CHAVES = new Set(ITENS.map((i) => i.chave));
 
@@ -44,7 +45,7 @@ export const PERFIS_PADRAO = [
   { nome: 'Supervisor de triagem', descricao: 'PRF. Acompanha a equipe, fecha lotes, reabre descartados e cuida das regras da triagem.', admin: 0,
     permissoes: { ...MONIT_VER, registros: 'agir', triagem_painel: 'agir', triagem_aovivo: 'agir', triagem_revisao: 'agir', triagem_passivo: 'agir',
       triagem_lotes: 'agir', triagem_reabrir: 'agir', triagem_regras: 'agir', cameras: 'ver', analiticos: 'ver', diagnostico: 'ver', telemetria: 'ver',
-      log_acesso: 'agir', usuarios: 'agir' } },
+      log_acesso: 'agir', usuarios: 'agir', sugestoes: 'ver' } },
   { nome: 'Agente', descricao: 'PRF. Faz a 1ª etapa da triagem: ao vivo e passivo.', admin: 0,
     permissoes: { ...MONIT_VER, triagem_painel: 'ver', triagem_aovivo: 'agir', triagem_passivo: 'agir', log_acesso: 'ver' } },
   { nome: 'Revisor', descricao: 'PRF. Faz a 2ª etapa: revisa o que os agentes validaram.', admin: 0,

@@ -435,3 +435,24 @@ CREATE TABLE IF NOT EXISTS telemetria_cameras (
   PRIMARY KEY (em, camera_id),
   INDEX ix_telcam_cam (camera_id, em)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Sugestões, melhorias e problemas enviados pelos usuários (botão "Sugestões" no topo)
+CREATE TABLE IF NOT EXISTS sugestoes (
+  id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  usuario_id     INT UNSIGNED NULL,
+  usuario_txt    VARCHAR(60)  NOT NULL,
+  tipo           ENUM('melhoria','problema','duvida') NOT NULL DEFAULT 'melhoria',
+  tela           VARCHAR(120) NULL,                 -- nome da tela (escolhida ou a que estava aberta)
+  rota           VARCHAR(200) NULL,
+  texto          TEXT NOT NULL,
+  imagem         VARCHAR(200) NULL,                 -- print colado ou anexado (storage/sugestoes/AAAA-MM/)
+  contexto       JSON NULL,                         -- navegador, tamanho da janela, perfil
+  status         ENUM('nova','analise','planejada','feita','descartada') NOT NULL DEFAULT 'nova',
+  resposta       VARCHAR(1000) NULL,
+  respondido_por VARCHAR(60)  NULL,
+  respondido_em  DATETIME     NULL,
+  autor_viu      TINYINT(1)   NOT NULL DEFAULT 1,   -- 0 = mudou o status ou tem resposta que o autor ainda não abriu
+  criado_em      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX ix_sug_status (status),
+  INDEX ix_sug_usuario (usuario_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

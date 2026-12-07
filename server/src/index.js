@@ -13,6 +13,7 @@ import { dashboardRouter } from './routes/dashboard.js';
 import { sistemaRouter } from './routes/sistema.js';
 import { trechosRouter } from './routes/trechos.js';
 import { satRouter } from './routes/sat.js';
+import { sugestoesRouter } from './routes/sugestoes.js';
 import { gravacoesRouter } from './routes/gravacoes.js';
 import { prfRouter } from './routes/prf.js';
 import { veiculosRouter } from './routes/veiculos.js';
@@ -46,6 +47,8 @@ app.use('/itscam', itscamRouter);
 app.use('/go2rtc', go2rtcHttp);
 
 app.use(medirRequisicoes); // telemetria: quantas requisições da API e quanto tempo levam
+// sugestões levam o print junto (imagem em base64): limite maior só aqui
+app.use('/api/sugestoes', express.json({ limit: '4mb' }), requireAuth, sugestoesRouter);
 app.use(express.json({ limit: '2mb' }));
 app.get('/api/health', async (req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true, db: 'ok' }); } catch (e) { res.status(500).json({ ok: false, db: e.message }); }

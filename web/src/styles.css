@@ -1629,3 +1629,59 @@ tr.inativo td { opacity: .55; }
 .sat-ns-b { display: inline-grid; place-items: center; width: 20px; height: 18px; border-radius: 3px; color: #fff; font-size: 11px; font-weight: 700; }
 .db-row.r11 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 @media (max-width: 1150px) { .db-row.r11 { grid-template-columns: 1fr; } }
+/* ---------- sugestões e melhorias ---------- */
+.tb-sug { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; margin-right: 6px; border-radius: 16px; border: 1px solid rgba(255,255,255,.22); color: #F5D776; font-size: 13px; font-weight: 600; position: relative; }
+.tb-sug svg { width: 17px; height: 17px; }
+.tb-sug:hover { background: rgba(245,215,118,.12); border-color: #F5D776; }
+.tb-sug em { min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #E5484D; color: #fff; font-size: 10.5px; font-style: normal; display: grid; place-items: center; }
+@media (max-width: 1280px) { .tb-sug span { display: none; } .tb-sug { padding: 0 9px; } }
+.sug-n { margin-left: 6px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #E5484D; color: #fff; font-size: 10.5px; font-style: normal; display: inline-grid; place-items: center; }
+.umenu .sug-n { margin-left: auto; }
+.mwrap.sug-wrap { width: min(680px, 100%); }
+.sug-abas { margin-left: auto; } .sug-abas button { height: 30px; }
+.sug-corpo { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 220px); overflow: auto; }
+.sug-intro { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.sug-tipos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sug-tipos button { display: flex; align-items: center; justify-content: center; gap: 8px; height: 42px; border: 1px solid var(--line2); border-radius: 6px; background: var(--panel); color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer; }
+.sug-tipos button svg { width: 18px; height: 18px; }
+.sug-tipos button.on { border-color: var(--blue); background: var(--acc-bg); color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.sug-l { display: flex; flex-direction: column; gap: 6px; }
+.sug-l > small { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.sug-l select, .sug-l textarea { width: 100%; border: 1px solid var(--line2); border-radius: 4px; background: var(--panel); color: var(--text); font: inherit; font-size: 13.5px; }
+.sug-l select { height: 34px; padding: 0 10px; }
+.sug-l textarea { padding: 9px 10px; resize: vertical; line-height: 1.45; }
+.sug-drop { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px; border: 1.5px dashed var(--line2); border-radius: 6px; background: var(--panel2); color: var(--muted); text-align: left; cursor: pointer; font: inherit; }
+.sug-drop:hover { border-color: var(--blue); color: var(--blue); }
+.sug-drop svg { width: 24px; height: 24px; flex: none; }
+.sug-drop span { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; } .sug-drop b { font-size: 13px; color: var(--text); }
+.sug-prev { display: flex; align-items: flex-start; gap: 10px; } .sug-prev img { max-width: 260px; max-height: 150px; border: 1px solid var(--line); border-radius: 4px; }
+.sug-ctx { font-size: 11.5px; color: var(--dim); }
+.sug-lista { gap: 10px; }
+.sug-item { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.sug-item.novo { border-color: var(--blue); box-shadow: inset 3px 0 0 var(--blue); }
+.sug-item-h, .sug-card-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.sug-dt { margin-left: auto; font-size: 12px; }
+.sug-item p, .sug-card-c p { margin: 0; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; }
+.sug-thumb { display: inline-block; align-self: flex-start; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: zoom-in; line-height: 0; }
+.sug-thumb img { max-width: 200px; max-height: 120px; border-radius: 3px; }
+.sug-resp { background: var(--ok-bg); border-left: 3px solid var(--ok); border-radius: 4px; padding: 8px 10px; font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
+.sug-resp small { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+/* página Sistema → Sugestões e melhorias */
+.sug-filtros { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.sug-filtros select, .sug-filtros input { height: 32px; padding: 0 10px; border: 1px solid var(--line2); border-radius: 4px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; }
+.sug-filtros input { min-width: 260px; }
+.sug-c { font-style: normal; font-size: 11px; color: var(--dim); margin-left: 2px; } .segtabs button.on .sug-c { color: var(--blue); }
+.sug-cards { display: flex; flex-direction: column; gap: 10px; }
+.sug-card { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; border-left: 4px solid var(--blue); }
+.sug-card.t-problema { border-left-color: var(--bad); } .sug-card.t-duvida { border-left-color: var(--warn); }
+.sug-tipo { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--blue); }
+.t-problema .sug-tipo { color: var(--bad); } .t-duvida .sug-tipo { color: var(--warn); }
+.sug-tipo svg { width: 15px; height: 15px; }
+.sug-quem { margin-left: auto; font-size: 12px; }
+.sug-card-c { display: flex; gap: 14px; align-items: flex-start; } .sug-card-c p { flex: 1; }
+.sug-meta { font-size: 11.5px; color: var(--dim); }
+.sug-acao { display: grid; grid-template-columns: 150px 1fr auto; gap: 8px; align-items: start; padding-top: 8px; border-top: 1px solid var(--line); }
+.sug-acao select, .sug-acao textarea { border: 1px solid var(--line2); border-radius: 4px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; }
+.sug-acao select { height: 34px; padding: 0 8px; } .sug-acao textarea { padding: 7px 9px; resize: vertical; }
+/* com o botão Sugestões no topo, o aviso de câmera sai antes (a contagem "N offline" à esquerda continua) */
+@media (max-width: 1680px) { .top .hide-md { display: none !important; } }

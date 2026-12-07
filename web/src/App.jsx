@@ -19,6 +19,8 @@ import { TriagemPassivo, TriagemRevisao } from './pages/TriagemFila.jsx';
 import TriagemPainel from './pages/TriagemPainel.jsx';
 import TriagemLotes from './pages/TriagemLotes.jsx';
 import TriagemRegras from './pages/TriagemRegras.jsx';
+import Sugestoes from './pages/Sugestoes.jsx';
+import SugestaoDialog from './components/Sugestoes.jsx';
 
 const Mapa = lazy(() => import('./pages/Mapa.jsx')); // Mapbox só carrega ao abrir o mapa
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
@@ -133,6 +135,7 @@ const MENU = [
     { to: '/usuarios', icon: 'users', nome: 'Usuários e perfis', p: 'usuarios' },
     { to: '/integracao-prf', icon: 'plug', nome: 'Integração PRF', p: 'integracao_prf', nivel: 'agir' },
     { to: '/configuracoes', icon: 'gear', nome: 'Configurações', p: 'configuracoes', nivel: 'agir' },
+    { to: '/sugestoes', icon: 'bulb', nome: 'Sugestões e melhorias', p: 'sugestoes', nx: (x) => x.sugNovas },
   ] },
 ];
 
@@ -161,6 +164,21 @@ function Shell() {
 
   useEffect(() => { localStorage.setItem('sv_side', collapsed ? '1' : '0'); }, [collapsed]);
   const loc = useLocation();
+  // sugestões e melhorias: botão no topo (todos) e contador de novas no menu (quem cuida do canal)
+  const [sug, setSug] = useState({ nao_vistas: 0, novas: null });
+  const [sugAberto, setSugAberto] = useState(null); // 'enviar' | 'minhas'
+  useEffect(() => {
+    const ler = () => api('/sugestoes/resumo').then(setSug).catch(() => {});
+    ler();
+    let t = null;
+    const on = () => { clearTimeout(t); t = setTimeout(ler, 800); };
+    bus.addEventListener('sugestoes', on);
+    const iv = setInterval(ler, 120000);
+    return () => { bus.removeEventListener('sugestoes', on); clearTimeout(t); clearInterval(iv); };
+  }, []);
+  const visiveis = menuVisivel(pode, triagem);
+  const telas = visiveis.flatMap((g) => g.itens.map((it) => it.nome)).filter((n) => n !== 'Sugestões e melhorias');
+  const telaAtual = visiveis.flatMap((g) => g.itens).filter((it) => loc.pathname === it.to || loc.pathname.startsWith(`${it.to}/`)).sort((a, b) => b.to.length - a.to.length)[0]?.nome;
   useEffect(() => { wsPagina(loc.pathname); }, [loc.pathname]);
   useEffect(() => {
     const load = () => Promise.all([api('/cameras'), api('/cameras/status')]).then(([list, st]) => {
@@ -196,22 +214,26 @@ function Shell() {
         <span className="tb-sep hide-md" />
         <Clock />
         <span className="tb-sep" />
+        <button className="tb-sug" onClick={() => setSugAberto(sug.nao_vistas ? 'minhas' : 'enviar')} title={sug.nao_vistas ? `${sug.nao_vistas} sugestão(ões) sua(s) com novidade` : 'Mandar uma sugestão, melhoria ou problema para a equipe'}>
+          <Icon n="bulb" /><span>Sugestões</span>{sug.nao_vistas > 0 && <em>{sug.nao_vistas}</em>}</button>
         <button className="tb-btn" title={mode === 'night' ? 'Modo dia' : 'Modo noite'} onClick={() => setMode(mode === 'night' ? 'day' : 'night')}><Icon n={mode === 'night' ? 'sun' : 'moon'} /></button>
         <button className="tb-user" onClick={() => setMenu(!menu)}><Icon n="user" />{user.usuario}<Icon n="down" style={{ width: 12, height: 12 }} /></button>
         {menu && (
           <div className="umenu" onMouseLeave={() => setMenu(false)}>
             <div className="who"><b>{user.nome}</b><small>{user.perfil_nome || (user.admin ? 'Administrador' : 'Operador')}</small></div>
             <button onClick={() => { setMenu(false); nav('/log-acesso'); }}><Icon n="log" />Log de acesso</button>
+            <button onClick={() => { setMenu(false); setSugAberto('enviar'); }}><Icon n="bulb" />Enviar sugestão</button>
+            <button onClick={() => { setMenu(false); setSugAberto('minhas'); }}><Icon n="history" />Minhas sugestões{sug.nao_vistas > 0 && <em className="sug-n">{sug.nao_vistas}</em>}</button>
             <button onClick={sair}><Icon n="out" />Sair</button>
           </div>
         )}
       </header>
       <nav className="side">
-        {menuVisivel(pode, triagem).map((g) => (
+        {visiveis.map((g) => (
           <div key={g.grupo} className={g.triagem ? 'side-g tri' : 'side-g'}>
             <h6>{g.grupo}</h6>
             {g.itens.map((it) => {
-              const n = triagem && it.n ? it.n(triagem) : 0;
+              const n = it.nx ? it.nx({ sugNovas: sug.novas || 0 }) : triagem && it.n ? it.n(triagem) : 0;
               const al = triagem && it.alerta ? it.alerta(triagem) : false;
               return (
                 <NavLink key={it.to} to={it.to} end={it.fim}><Icon n={it.icon} /><span>{it.nome}</span>
@@ -247,10 +269,12 @@ function Shell() {
           <Route path="/usuarios" element={<Prot p="usuarios"><Usuarios /></Prot>} />
           <Route path="/integracao-prf" element={<Prot p="integracao_prf" nivel="agir"><IntegracaoPRF /></Prot>} />
           <Route path="/configuracoes" element={<Prot p="configuracoes" nivel="agir"><Configuracoes /></Prot>} />
+          <Route path="/sugestoes" element={<Prot p="sugestoes"><Sugestoes /></Prot>} />
           <Route path="/telemetria" element={<Prot p="telemetria"><Suspense fallback={<div className="empty">Carregando…</div>}><Telemetria /></Suspense></Prot>} />
           <Route path="*" element={<Navigate to={menuVisivel(pode, triagem)[0]?.itens[0]?.to || '/log-acesso'} replace />} />
         </Routes>
       </main>
+      {sugAberto && <SugestaoDialog aba={sugAberto} telas={telas} telaAtual={telaAtual} naoVistas={sug.nao_vistas} onVisto={() => setSug((x) => ({ ...x, nao_vistas: 0 }))} onClose={() => setSugAberto(null)} />}
     </div>
   );
 }

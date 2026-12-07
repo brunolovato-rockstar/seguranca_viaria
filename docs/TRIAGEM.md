@@ -413,6 +413,22 @@ Perfis que vêm com o sistema (`PERFIS_PADRAO`, criados pelo `db-init` só se n�
 - **Agente e revisor:** a mesma pessoa pode ter os dois, mas não revisa o que ela mesma validou.
 - **Bancos antigos:** o `db-init` liga os usuários aos perfis; `admin` vira Administrador e `operador` vira Operador. A coluna `usuarios.perfil` (admin/operador) é legado e acompanha o perfil.
 
+### 11.1 Sugestões e melhorias
+
+Canal para quem usa o sistema mandar melhorias, problemas e dúvidas à equipe.
+
+- **Enviar (todos):** botão **Sugestões** no topo (ou no menu do usuário). A pessoa escolhe o tipo (melhoria, problema ou dúvida) e a tela, que já vem com a tela aberta, e escreve o texto. Pode anexar um print: colar com Ctrl+V, arrastar ou escolher o arquivo. O print é reduzido para até 1920 px em JPEG, com no máximo 2 MB.
+- **Vai junto:** usuário, perfil, rota, navegador, tamanho da janela e tema.
+- **Minhas:** a pessoa acompanha o status e a resposta. Quando alguém muda o status ou responde, o botão do topo mostra um contador até ela abrir.
+- **Gestão:** item de perfil `sugestoes`, em Sistema → Sugestões e melhorias.
+  - **Ver:** lê todas as sugestões, filtra por status, tipo e busca, e exporta em Excel.
+  - **Agir:** muda o status (nova, em análise, planejada, feita, descartada) e responde. O menu mostra quantas estão como **nova**.
+- **Perfis:** o administrador tem acesso por padrão, e o perfil padrão "Supervisor de triagem" já vem com **ver**, mas só em banco novo. Em bancos existentes, dê o item pela tela Usuários e perfis.
+- **Código:**
+  - tabela `sugestoes` e prints em `storage/sugestoes/AAAA-MM/`;
+  - rotas em `server/src/routes/sugestoes.js` (`GET /api/sugestoes/resumo`, `POST /api/sugestoes`, `GET /minhas`, `GET /`, `PATCH /:id`, `GET /exportar.xlsx`);
+  - telas em `web/src/components/Sugestoes.jsx` e `web/src/pages/Sugestoes.jsx`.
+
 ## 12. Configurações
 
 Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Sistema → Configurações. O padrão vem do `server/.env`.
