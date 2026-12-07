@@ -4,6 +4,7 @@ import express from 'express';
 import { q, one } from '../db.js';
 import { config } from '../config.js';
 import { CLASSES, CATEGORIA, PESADO } from '../services/sat.js';
+import { planilha } from '../services/xlsx.js';
 
 export const satRouter = express.Router();
 
@@ -35,6 +36,86 @@ async function agora(cam) {
     ocupacao: r1((rows.reduce((t, r) => t + N(r.oc), 0) / (900 * faixas)) * 100),
     colados2: nh ? Math.round((rows.reduce((t, r) => t + N(r.h2), 0) / nh) * 100) : null,
     ultimo: ult?.t || null,
+  };
+}
+
+/**
+ * Volumetria e densidade do período (contagem classificada).
+ * - por hora: veículos por categoria (DNIT/ANTT), % pesados, velocidade média, densidade e nível de serviço;
+ * - a cada 15 min: volume, fluxo (veíc./h), velocidade, densidade (veíc./km/faixa) e nível;
+ * - hora de pico (VHP: 4 intervalos de 15 min seguidos com mais veículos), fator de hora pico (FHP),
+ *   volume médio diário (VMD: média dos dias com dados) e densidade média / máxima.
+ * Densidade k = q / v por faixa (q = fluxo em veíc./h, v = velocidade média km/h): é a fórmula fundamental do tráfego,
+ * a mesma do nível de serviço. Tudo sai das somas de 5 min (sat_agregado), nunca da média das médias.
+ */
+async function volumetria(cam, de, ate, fFaixa) {
+  const nFx = fFaixa ? 1 : (cam.faixas || 1);
+  const w = ['camera_id=?', 'inicio >= ?', 'inicio < ?'];
+  const p = [cam.id, de, ate];
+  if (fFaixa) { w.push('faixa=?'); p.push(fFaixa); }
+  const W = w.join(' AND ');
+  const dens = (n, nv, sv, seg, fx) => { const v = nv ? sv / nv : 0; return v ? ((n * 3600) / seg) / fx / v : null; };
+
+  // 15 min
+  // os intervalos saem como texto da hora local (não UNIX_TIMESTAMP): não depende do fuso do MySQL ser o mesmo do Node
+  const B15 = "CONCAT(DATE_FORMAT(inicio,'%Y-%m-%dT%H:'), LPAD(FLOOR(MINUTE(inicio)/15)*15,2,'0'), ':00')";
+  const tLocal = (b) => new Date(b).getTime();
+  const r15 = await q(`SELECT ${B15} b, SUM(n) n, SUM(n_vel) nv, SUM(soma_vel) sv,
+                              SUM(CASE WHEN classe IN (3,4,8) THEN n ELSE 0 END) pes
+                         FROM sat_agregado WHERE ${W} GROUP BY b ORDER BY b`, p);
+  const q15 = r15.map((r) => {
+    const n = N(r.n), nv = N(r.nv), sv = N(r.sv), k = dens(n, nv, sv, 900, nFx);
+    return { t: tLocal(r.b), n, fluxo_h: n * 4, vel: nv ? r1(sv / nv) : null, densidade: r1(k), nivel: k == null ? null : nivelServico(k), pesados: N(r.pes) };
+  });
+
+  // por hora e categoria (e por faixa, para a planilha)
+  const rh = await q(`SELECT DATE_FORMAT(inicio,'%Y-%m-%dT%H:00:00') b, faixa, classe, SUM(n) n, SUM(n_vel) nv, SUM(soma_vel) sv
+                        FROM sat_agregado WHERE ${W} GROUP BY b, faixa, classe ORDER BY b, faixa`, p);
+  const novo = (t, faixa) => ({ t, faixa, n: 0, nv: 0, sv: 0, pes: 0, cat: { carro: 0, moto: 0, caminhao: 0, onibus: 0, nc: 0 }, classes: Array(CLASSES.length).fill(0) });
+  const porHora = new Map(); const porHoraFaixa = new Map();
+  for (const r of rh) {
+    const t = tLocal(r.b), c = Number(r.classe), n = N(r.n);
+    for (const [mapa, chave, fx] of [[porHora, t, null], [porHoraFaixa, `${t}|${r.faixa}`, r.faixa]]) {
+      const o = mapa.get(chave) || novo(t, fx);
+      o.n += n; o.nv += N(r.nv); o.sv += N(r.sv); o.cat[CATEGORIA(c)] += n; o.classes[c] = (o.classes[c] || 0) + n;
+      if (PESADO.has(c)) o.pes += n;
+      mapa.set(chave, o);
+    }
+  }
+  const fechar = (o, fx) => {
+    const k = dens(o.n, o.nv, o.sv, 3600, fx);
+    return { t: o.t, faixa: o.faixa, n: o.n, cat: o.cat, classes: o.classes, pesados_pct: o.n ? r1((o.pes / o.n) * 100) : null,
+      vel: o.nv ? r1(o.sv / o.nv) : null, densidade: r1(k), nivel: k == null ? null : nivelServico(k) };
+  };
+  const horas = [...porHora.values()].map((o) => fechar(o, nFx));
+  const horasFaixa = [...porHoraFaixa.values()].map((o) => fechar(o, 1));
+
+  // hora de pico: 4 intervalos de 15 min consecutivos (janela móvel)
+  let vhp = null;
+  for (let i = 0; i + 3 < q15.length; i++) {
+    const jan = q15.slice(i, i + 4);
+    if (jan[3].t - jan[0].t !== 45 * 60000) continue; // precisa ser contínuo
+    const tot = jan.reduce((a, x) => a + x.n, 0);
+    if (!vhp || tot > vhp.n) vhp = { de: jan[0].t, n: tot, max15: Math.max(...jan.map((x) => x.n)) };
+  }
+  if (vhp) { vhp.fhp = vhp.max15 ? Math.round((vhp.n / (4 * vhp.max15)) * 100) / 100 : null; vhp.pct_dia = null; }
+
+  // VMD: média dos dias com dados (dia completo = 20 h ou mais com veículos medidos)
+  const dias = await q(`SELECT DATE(inicio) d, SUM(n) n, COUNT(DISTINCT HOUR(inicio)) horas FROM sat_agregado WHERE ${W} GROUP BY d ORDER BY d`, p);
+  const completos = dias.filter((d) => N(d.horas) >= 20);
+  const vmd = completos.length ? Math.round(completos.reduce((a, d) => a + N(d.n), 0) / completos.length) : null;
+  if (vhp && vmd) vhp.pct_dia = r1((vhp.n / vmd) * 100); // fator K (VHP / VMD)
+
+  // densidade média (dos intervalos de 15 min com veículos) e máxima
+  const comK = q15.filter((x) => x.densidade != null);
+  const kMed = comK.length ? r1(comK.reduce((a, x) => a + x.densidade, 0) / comK.length) : null;
+  const kMax = comK.length ? comK.reduce((a, x) => (x.densidade > a.densidade ? x : a)) : null;
+  const tot = horas.reduce((a, h) => a + h.n, 0), pes = horas.reduce((a, h) => a + h.cat.caminhao + h.cat.onibus, 0);
+  const cats = horas.reduce((a, h) => { for (const k of Object.keys(a)) a[k] += h.cat[k]; return a; }, { carro: 0, moto: 0, caminhao: 0, onibus: 0, nc: 0 });
+  return {
+    resumo: { n: tot, cat: cats, pesados_pct: tot ? r1((pes / tot) * 100) : null, vmd, dias_completos: completos.length, dias: dias.length,
+      vhp, densidade_media: kMed, densidade_max: kMax ? { valor: kMax.densidade, t: kMax.t, nivel: kMax.nivel } : null, faixas: nFx },
+    horas, horasFaixa, q15,
   };
 }
 
@@ -109,7 +190,8 @@ satRouter.get('/painel', async (req, res, next) => {
                                  FROM sat_agregado WHERE camera_id=? AND inicio >= ? AND inicio < ? GROUP BY faixa ORDER BY faixa`, [cam.id, de, ate]))
       .map((r) => ({ faixa: r.faixa, n: N(r.n), vel: N(r.nv) ? r1(N(r.sv) / N(r.nv)) : null, colados1: N(r.nh) ? r1((N(r.h1) / N(r.nh)) * 100) : null,
         colados2: N(r.nh) ? r1((N(r.h2) / N(r.nh)) * 100) : null, headway: N(r.nh) ? r1(N(r.sh) / N(r.nh)) : null, ocupacao: obsS ? r1((N(r.oc) / obsS) * 100) : null,
-        acima: N(r.nv) ? r1((N(r.ac) / N(r.nv)) * 100) : null, pesados: N(r.pes) }));
+        acima: N(r.nv) ? r1((N(r.ac) / N(r.nv)) * 100) : null, pesados: N(r.pes),
+        densidade: obsS && N(r.nv) && N(r.sv) ? r1((N(r.n) / (obsS / 3600)) / (N(r.sv) / N(r.nv))) : null }));
     const porClasse = (await q(`SELECT classe, SUM(n) n, SUM(n_vel) nv, SUM(soma_vel) sv, SUM(n_hw) nh, SUM(n_hw2) h2 FROM sat_agregado WHERE ${W} GROUP BY classe ORDER BY n DESC`, p))
       .map((r) => ({ classe: r.classe, nome: CLASSES[r.classe], categoria: CATEGORIA(r.classe), n: N(r.n), vel: N(r.nv) ? r1(N(r.sv) / N(r.nv)) : null, colados2: N(r.nh) ? r1((N(r.h2) / N(r.nh)) * 100) : null }));
     const pesTotal = porFaixa.reduce((a, f) => a + f.pesados, 0);
@@ -180,6 +262,7 @@ satRouter.get('/painel', async (req, res, next) => {
     }
 
     const ag = await agora(cam);
+    const vol = await volumetria(cam, de, ate, fFaixa);
     res.json({
       camera: { id: cam.id, codigo: cam.codigo, nome: cam.nome, faixas, limite_kmh: cam.limite_kmh, zona_m: cam.zona_m != null ? Number(cam.zona_m) : null },
       periodo: { de, ate, passo }, retencao_dias: config.satRetencaoDias, agora: ag,
@@ -193,6 +276,61 @@ satRouter.get('/painel', async (req, res, next) => {
       },
       serie, porFaixa, porClasse, hist, histVel, quedas: quedas.slice(-30).reverse(), fluxoVel: fv, calor,
       nivelHora: { horas: nivelHora, pior: piorHora, melhor: melhorHora },
+      volumetria: { resumo: vol.resumo, horas: vol.horas.map(({ classes, ...h }) => h), q15: vol.q15 },
     });
+  } catch (e) { next(e); }
+});
+
+/** Volumetria e densidade em Excel: resumo, contagem classificada por hora (total e por faixa) e intervalos de 15 min. */
+satRouter.get('/volumetria.xlsx', async (req, res, next) => {
+  try {
+    const cam = await one("SELECT * FROM cameras WHERE id=? AND acesso='itscam_sat'", [req.query.camera]);
+    if (!cam) return res.status(404).json({ erro: 'Câmera SAT não encontrada' });
+    const de = new Date(req.query.de || new Date(new Date().setHours(0, 0, 0, 0)));
+    const ate = new Date(req.query.ate || Date.now());
+    if (!(ate > de) || (ate - de) / 86400000 > 93) return res.status(400).json({ erro: 'Período inválido (máximo 93 dias).' });
+    const fFaixa = req.query.faixa ? Number(req.query.faixa) : null;
+    const v = await volumetria(cam, de, ate, fFaixa);
+    const R = v.resumo;
+    const NIV = { A: 'A · fluxo livre', B: 'B · estável, quase livre', C: 'C · estável', D: 'D · perto do instável', E: 'E · no limite da capacidade', F: 'F · congestionado' };
+    const dt = (t) => new Date(t).toLocaleString('pt-BR');
+    const catCols = [{ titulo: 'Carro', tipo: 'numero', largura: 9 }, { titulo: 'Moto', tipo: 'numero', largura: 9 }, { titulo: 'Caminhão', tipo: 'numero', largura: 10 },
+      { titulo: 'Ônibus', tipo: 'numero', largura: 9 }, { titulo: 'Não classificado', tipo: 'numero', largura: 11 }];
+    const fimCols = [{ titulo: 'Total', tipo: 'numero', largura: 9 }, { titulo: '% pesados', tipo: 'decimal', largura: 10 }, { titulo: 'Velocidade média (km/h)', tipo: 'decimal', largura: 12 },
+      { titulo: 'Densidade (veíc./km/faixa)', tipo: 'decimal', largura: 13 }, { titulo: 'Nível de serviço', largura: 24 }];
+    const linhaHora = (h) => [new Date(h.t), ...['carro', 'moto', 'caminhao', 'onibus', 'nc'].map((k) => h.cat[k]), h.n, h.pesados_pct, h.vel, h.densidade, NIV[h.nivel] || ''];
+    const buf = planilha({ abas: [
+      { nome: 'Resumo', antes: [
+        ['Volumetria e densidade · SAT'],
+        ['Câmera', `${cam.codigo} · ${cam.nome}`],
+        ['Local', cam.rodovia ? `${cam.rodovia}${cam.km != null ? ` km ${String(cam.km).replace('.', ',')}` : ''}${cam.pista ? ` · ${cam.pista}` : ''}` : '—'],
+        ['Período', `${dt(de)} a ${dt(ate)}`],
+        ['Faixas', fFaixa ? `só a faixa ${fFaixa}` : `todas (${cam.faixas || 1})`],
+        ['Gerado em', `${new Date().toLocaleString('pt-BR')} por ${req.user?.nome || ''}`],
+        [],
+      ], colunas: [{ titulo: 'Indicador', largura: 40 }, { titulo: 'Valor', tipo: 'decimal', largura: 14 }, { titulo: 'Observação', largura: 60 }], linhas: [
+        ['Volume total (veículos)', R.n, ''],
+        ['Carros', R.cat.carro, 'inclui pickup, SUV e van'], ['Motos', R.cat.moto, ''], ['Caminhões', R.cat.caminhao, 'inclui reboque'], ['Ônibus', R.cat.onibus, ''], ['Não classificados', R.cat.nc, ''],
+        ['% de veículos pesados', R.pesados_pct, 'caminhões + ônibus'],
+        ['VMD · volume médio diário', R.vmd, R.vmd ? `média dos ${R.dias_completos} dia(s) com 20 h ou mais de dados` : 'sem dia completo no período'],
+        ['VHP · volume da hora de pico', R.vhp?.n ?? null, R.vhp ? `${dt(R.vhp.de)} a ${new Date(R.vhp.de + 3600000).toLocaleTimeString('pt-BR').slice(0, 5)}` : ''],
+        ['FHP · fator de hora pico', R.vhp?.fhp ?? null, 'VHP ÷ (4 × maior volume de 15 min da hora de pico); 1 = fluxo uniforme'],
+        ['Fator K · VHP / VMD (%)', R.vhp?.pct_dia ?? null, ''],
+        ['Densidade média (veíc./km/faixa)', R.densidade_media, 'média dos intervalos de 15 min com veículos · k = fluxo ÷ velocidade'],
+        ['Densidade máxima (veíc./km/faixa)', R.densidade_max?.valor ?? null, R.densidade_max ? `${dt(R.densidade_max.t)} · nível ${NIV[R.densidade_max.nivel] || ''}` : ''],
+      ] },
+      { nome: 'Por hora', colunas: [{ titulo: 'Hora (início)', tipo: 'data', largura: 20 }, ...catCols, ...fimCols], linhas: v.horas.map(linhaHora) },
+      { nome: 'Por hora e faixa', colunas: [{ titulo: 'Hora (início)', tipo: 'data', largura: 20 }, { titulo: 'Faixa', tipo: 'numero', largura: 7 }, ...catCols, ...fimCols],
+        linhas: v.horasFaixa.map((h) => { const l = linhaHora(h); l.splice(1, 0, h.faixa); return l; }) },
+      { nome: 'Por classe (hora)', colunas: [{ titulo: 'Hora (início)', tipo: 'data', largura: 20 }, ...CLASSES.map((c) => ({ titulo: c, tipo: 'numero', largura: 11 })), { titulo: 'Total', tipo: 'numero', largura: 9 }],
+        linhas: v.horas.map((h) => [new Date(h.t), ...CLASSES.map((_, i) => h.classes[i] || 0), h.n]) },
+      { nome: '15 min', colunas: [{ titulo: 'Início', tipo: 'data', largura: 20 }, { titulo: 'Veículos', tipo: 'numero', largura: 9 }, { titulo: 'Fluxo (veíc./h)', tipo: 'numero', largura: 10 },
+        { titulo: 'Pesados', tipo: 'numero', largura: 9 }, { titulo: 'Velocidade média (km/h)', tipo: 'decimal', largura: 12 }, { titulo: 'Densidade (veíc./km/faixa)', tipo: 'decimal', largura: 13 }, { titulo: 'Nível de serviço', largura: 24 }],
+      linhas: v.q15.map((x) => [new Date(x.t), x.n, x.fluxo_h, x.pesados, x.vel, x.densidade, NIV[x.nivel] || '']) },
+    ] });
+    const dia = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="volumetria_${cam.codigo}_${dia(de)}${dia(de) !== dia(ate) ? `_a_${dia(ate)}` : ''}${fFaixa ? `_faixa${fFaixa}` : ''}.xlsx"`);
+    res.send(buf);
   } catch (e) { next(e); }
 });

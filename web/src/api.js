@@ -25,6 +25,17 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
+/** Baixa um arquivo da API (com o token no cabeçalho) e devolve o nome salvo. */
+export async function baixar(path) {
+  const r = await fetch('/api' + path, { headers: getToken() ? { Authorization: 'Bearer ' + getToken() } : {} });
+  if (!r.ok) { const j = await r.json().catch(() => null); throw new Error(j?.erro || `Erro ${r.status}`); }
+  const nome = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || 'arquivo';
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return nome;
+}
+
 /** URL de mídia com token (para <img>, que não manda cabeçalho). */
 export const media = (url) => (url ? `${url}${url.includes('?') ? '&' : '?'}token=${getToken()}` : '');
 

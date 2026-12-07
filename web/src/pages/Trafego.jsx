@@ -2,8 +2,9 @@
 // com foco nos indicadores de segurança. Dados da câmera ITSCAM no modo SAT (sem placa).
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../api.js';
-import { bus } from '../App.jsx';
+import { api, baixar } from '../api.js';
+import { bus, useApp } from '../App.jsx';
+import { IconePlanilha } from '../components/ExportarTriagem.jsx';
 import { Head, Icon, fmtT, ago } from '../ui.jsx';
 import { Card, Kpi, ticks, useTip, useWidth } from './Dashboard.jsx';
 
@@ -48,6 +49,17 @@ export default function Trafego() {
   const [d, setD] = useState(null);
   const [erro, setErro] = useState('');
   const [ajuda, setAjuda] = useState(false);
+  const { toast } = useApp();
+  const [baixando, setBaixando] = useState(false);
+  const exportar = async () => {
+    const de = PRESETS.find((x) => x[0] === preset)[2]();
+    setBaixando(true);
+    try {
+      const nome = await baixar(`/sat/volumetria.xlsx?camera=${cam}&de=${de.toISOString()}&ate=${new Date().toISOString()}${faixa ? `&faixa=${faixa}` : ''}`);
+      toast(`Planilha ${nome} baixada.`);
+    } catch (e) { toast(e.message, 'bad'); }
+    setBaixando(false);
+  };
 
   useEffect(() => { api('/sat/cameras').then((r) => { setCams(r.cameras); if (!r.cameras.find((c) => c.id === cam)) setCam(r.cameras[0]?.id || null); }).catch(() => setCams([])); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (cam) localStorage.setItem('sv_sat_cam', cam); }, [cam]);
@@ -97,6 +109,8 @@ export default function Trafego() {
             <Kpi label="Ocupação da via" value={pct(k.ocupacao)} sub={`tempo com veículo na zona (${f1(d.camera.zona_m ?? 4.5)} m)`} bar={k.ocupacao} />
             <Kpi label="Headway médio" value={k.headway != null ? `${f1(k.headway)} s` : '—'} sub="tempo entre a frente de um veículo e a do seguinte" />
           </div>
+
+          <Volumetria v={d.volumetria} preset={preset} faixas={faixa ? 1 : (c?.faixas || 1)} onExportar={exportar} baixando={baixando} />
 
           <div className="sat-sec seg">Indicadores de segurança</div>
           <div className="db-kpis">
@@ -260,18 +274,123 @@ function Velocidade({ serie, passo, limite }) {
   );
 }
 
+/* ---------- volumetria e densidade ---------- */
+
+const hhmm = (t) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const ddhh = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+const LIM_NS = [['A', 0, 7], ['B', 7, 11], ['C', 11, 16], ['D', 16, 22], ['E', 22, 28], ['F', 28, Infinity]];
+
+function Volumetria({ v, preset, faixas, onExportar, baixando }) {
+  if (!v) return null;
+  const r = v.resumo;
+  const umDia = preset !== '7d';
+  const k = r.densidade_max;
+  return (
+    <>
+      <div className="sat-sec">Volumetria e densidade<span>contagem classificada · densidade = fluxo ÷ velocidade, por faixa</span>
+        <button className="btn sm sat-exp" onClick={onExportar} disabled={baixando} title="Resumo, contagem por hora (total e por faixa), por classe e intervalos de 15 min">
+          <IconePlanilha />{baixando ? 'Gerando…' : 'Exportar Excel'}</button></div>
+      <div className="db-kpis">
+        <Kpi label={umDia ? 'Volume do período' : 'VMD · volume médio diário'} value={fN(umDia ? r.n : r.vmd ?? r.n)}
+          sub={umDia ? `veículos · ${fN(r.cat.caminhao + r.cat.onibus)} pesados` : r.vmd ? `veículos/dia · média de ${r.dias_completos} dia(s) completos` : 'sem dia completo (20 h ou mais) no período'} />
+        <Kpi label="VHP · hora de pico" value={r.vhp ? fN(r.vhp.n) : '—'} sub={r.vhp ? `veículos · ${umDia ? '' : `${new Date(r.vhp.de).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} `}${hhmm(r.vhp.de)}–${hhmm(r.vhp.de + 3600000)}${r.vhp.pct_dia ? ` · ${f1(r.vhp.pct_dia)}% do VMD` : ''}` : 'precisa de 1 h contínua de dados'} />
+        <Kpi label="FHP · fator de hora pico" value={r.vhp?.fhp != null ? r.vhp.fhp.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '—'} sub="1 = fluxo uniforme na hora de pico · baixo = pico concentrado em 15 min" />
+        <Kpi label="Pesados" value={pct(r.pesados_pct)} sub={`caminhões ${fN(r.cat.caminhao)} · ônibus ${fN(r.cat.onibus)}`} bar={r.pesados_pct} />
+        <Kpi label="Densidade média" value={r.densidade_media != null ? f1(r.densidade_media) : '—'} sub={`veíc./km/faixa · ${faixas} faixa${faixas > 1 ? 's' : ''} · nível ${r.densidade_media != null ? LIM_NS.find(([, a, b]) => r.densidade_media > a - 1e-9 && r.densidade_media <= b)?.[0] || '' : '—'}`} />
+        <Kpi label="Densidade máxima" value={k ? f1(k.valor) : '—'} sub={k ? `veíc./km/faixa · nível ${k.nivel} · ${umDia ? hhmm(k.t) : ddhh(k.t)} (15 min)` : 'sem veículos no período'} />
+      </div>
+      <div className="db-row r11">
+        <Card title="Densidade ao longo do período" sub={`veíc./km/faixa ${umDia ? 'a cada 15 min' : 'por hora'} · faixas do nível de serviço (A a F)`}>
+          <Densidade serie={umDia ? v.q15 : v.horas} passo={umDia ? 900 : 3600} />
+        </Card>
+        <Card title="Contagem classificada por hora" sub="categorias DNIT/ANTT · pesados = caminhão + ônibus">
+          <TabelaHoras horas={v.horas} umDia={umDia} r={r} />
+        </Card>
+      </div>
+    </>
+  );
+}
+
+function Densidade({ serie, passo }) {
+  const [ref, w] = useWidth();
+  const [show, hide, tip] = useTip();
+  const H = 230, L = 34, R = 26, B = 22, T = 8;
+  const pts = serie.filter((s) => s.densidade != null);
+  if (!pts.length) return <div ref={ref} className="db-plot empty">Sem veículos no período.</div>;
+  const tk = ticks(Math.max(30, Math.max(...pts.map((s) => s.densidade)) * 1.1)), top = tk[tk.length - 1];
+  const t0 = serie[0].t, t1 = serie[serie.length - 1].t;
+  const x = (t) => L + (t1 === t0 ? (w - L - R) / 2 : ((t - t0) / (t1 - t0)) * (w - L - R));
+  const y = (v) => T + (1 - Math.min(v, top) / top) * (H - T - B);
+  // linha interrompida onde falta intervalo (não liga pontos distantes)
+  const trechos = []; let cur = [];
+  pts.forEach((s, i) => { if (i && s.t - pts[i - 1].t > passo * 1000 * 1.5) { trechos.push(cur); cur = []; } cur.push(`${x(s.t)},${y(s.densidade)}`); });
+  if (cur.length) trechos.push(cur);
+  const nRot = Math.max(2, Math.floor((w - L - R) / 70));
+  const rot = Array.from({ length: nRot + 1 }, (_, i) => t0 + ((t1 - t0) * i) / nRot);
+  const larg = (w - L - R) / Math.max(1, serie.length);
+  return (
+    <div ref={ref} className="db-plot" onMouseLeave={hide}>
+      <svg width={w} height={H}>
+        {LIM_NS.map(([n, a, b]) => a < top && (
+          <g key={n}>
+            <rect x={L} width={w - L - R} y={y(Math.min(b, top))} height={y(a) - y(Math.min(b, top))} fill={NIVEL_COR[n]} opacity=".09" />
+            <text className="db-ax" x={w - R + 6} y={(y(a) + y(Math.min(b, top))) / 2 + 4} fill={NIVEL_COR[n]} style={{ fill: NIVEL_COR[n], fontWeight: 700 }}>{n}</text>
+          </g>
+        ))}
+        {tk.map((v) => <g key={v}><line className="db-grid" x1={L} x2={w - R} y1={y(v)} y2={y(v)} /><text className="db-ax" x={L - 6} y={y(v) + 4} textAnchor="end">{v}</text></g>)}
+        {trechos.map((p, i) => <polyline key={i} className="db-line" points={p.join(' ')} />)}
+        {pts.map((s) => (
+          <g key={s.t} onMouseMove={(e) => show(e, <><b>{passo >= 3600 ? ddhh(s.t) : hhmm(s.t)}{passo >= 3600 ? '' : `–${hhmm(s.t + 900000)}`}</b>
+            <div>Densidade {f1(s.densidade)} veíc./km/faixa</div><div>Nível {s.nivel} · {NIVEL_TXT[s.nivel]}</div>
+            <div>{fN(s.n)} veículos{s.fluxo_h ? ` · ${fN(s.fluxo_h)} veíc./h` : ''} · {f1(s.vel)} km/h</div></>)}>
+            <rect x={x(s.t) - larg / 2} y={T} width={larg} height={H - T - B} fill="transparent" />
+            {pts.length <= 120 && <circle cx={x(s.t)} cy={y(s.densidade)} r="2.5" fill={NIVEL_COR[s.nivel]} />}
+          </g>
+        ))}
+        {rot.map((t, i) => <text key={i} className="db-ax" x={x(t)} y={H - 6} textAnchor={i === 0 ? 'start' : i === nRot ? 'end' : 'middle'}>{passo >= 3600 ? new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : hhmm(t)}</text>)}
+      </svg>
+      {tip}
+    </div>
+  );
+}
+
+function TabelaHoras({ horas, umDia, r }) {
+  if (!horas.length) return <div className="db-plot empty">Sem veículos no período.</div>;
+  return (
+    <div className="sat-vol">
+      <table className="sat-fx sat-vol-t">
+        <thead><tr><th>Hora</th><th>Carro</th><th>Moto</th><th>Cam.</th><th>Ônibus</th><th title="Não classificado">N/C</th><th>Total</th><th>Pes.</th><th>Vel.</th><th title="veíc./km/faixa">Dens.</th><th>NS</th></tr></thead>
+        <tbody>
+          {horas.map((h) => (
+            <tr key={h.t}>
+              <td className="mono">{umDia ? hhmm(h.t) : ddhh(h.t)}</td>
+              <td className="mono">{fN(h.cat.carro)}</td><td className="mono">{fN(h.cat.moto)}</td><td className="mono">{fN(h.cat.caminhao)}</td>
+              <td className="mono">{fN(h.cat.onibus)}</td><td className="mono">{fN(h.cat.nc)}</td><td className="mono"><b>{fN(h.n)}</b></td>
+              <td className="mono">{pct(h.pesados_pct)}</td><td className="mono">{f1(h.vel)}</td><td className="mono">{f1(h.densidade)}</td>
+              <td>{h.nivel && <span className="sat-ns-b" style={{ background: NIVEL_COR[h.nivel] }} title={NIVEL_TXT[h.nivel]}>{h.nivel}</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot><tr><td>Total</td><td className="mono">{fN(r.cat.carro)}</td><td className="mono">{fN(r.cat.moto)}</td><td className="mono">{fN(r.cat.caminhao)}</td>
+          <td className="mono">{fN(r.cat.onibus)}</td><td className="mono">{fN(r.cat.nc)}</td><td className="mono"><b>{fN(r.n)}</b></td><td className="mono">{pct(r.pesados_pct)}</td><td /><td className="mono">{f1(r.densidade_media)}</td><td /></tr></tfoot>
+      </table>
+    </div>
+  );
+}
+
 function PorFaixa({ fx, faixas }) {
   if (!fx.length) return <div className="db-plot empty">Sem dados.</div>;
   const maxN = Math.max(...fx.map((f) => f.n));
   return (
     <table className="sat-fx">
-      <thead><tr><th>Faixa</th><th>Volume</th><th>Vel.</th><th>Colados</th><th>Acima</th><th>Pesados</th></tr></thead>
+      <thead><tr><th>Faixa</th><th>Volume</th><th>Vel.</th><th title="veíc./km/faixa, média do período">Dens.</th><th>Colados</th><th>Acima</th><th>Pesados</th></tr></thead>
       <tbody>
         {fx.map((f) => (
           <tr key={f.faixa}>
             <td><b>{f.faixa}</b><small>{f.faixa === 1 ? 'direita' : f.faixa === faixas ? 'esquerda' : ''}</small></td>
             <td><span className="sat-mini"><i style={{ width: `${(f.n / maxN) * 100}%` }} /></span>{fN(f.n)}</td>
             <td className="mono">{f1(f.vel)}</td>
+            <td className="mono">{f1(f.densidade)}</td>
             <td className={`mono ${f.colados2 >= 25 ? 'sat-bad' : ''}`}>{pct(f.colados2)}</td>
             <td className="mono">{pct(f.acima)}</td>
             <td className="mono">{fN(f.pesados)}</td>
