@@ -38,6 +38,15 @@ export const config = {
   // uma sessão por usuário: novo login é recusado enquanto a outra estiver em uso (Configurações → Acesso)
   sessaoUnica: process.env.SESSAO_UNICA !== '0',
   sessaoInativaMin: Math.min(240, Math.max(2, Number(process.env.SESSAO_INATIVA_MIN || 5))),
+  // consulta do veículo pela placa (cadastro / Denatran) — também muda em Configurações → Consulta do veículo
+  cadastroAtivo: process.env.CADASTRO_VEICULO_ATIVO ? process.env.CADASTRO_VEICULO_ATIVO !== '0' : !!process.env.CADASTRO_VEICULO_URL,
+  cadastroUrl: (process.env.CADASTRO_VEICULO_URL || '').trim(),
+  cadastroCaminho: (process.env.CADASTRO_VEICULO_CAMINHO || '/api/v1/plates/{placa}').trim(),
+  cadastroChave: process.env.CADASTRO_VEICULO_TOKEN || '',
+  cadastroAuth: process.env.CADASTRO_VEICULO_AUTH || 'bearer',
+  cadastroFonte: (process.env.CADASTRO_VEICULO_FONTE || 'Denatran').trim(),
+  cadastroCacheH: Math.min(720, Math.max(0, Number(process.env.CADASTRO_VEICULO_CACHE_H ?? 24))),
+  cadastroTimeoutS: Math.min(60, Math.max(2, Number(process.env.CADASTRO_VEICULO_TIMEOUT_S || 8))),
   presencaAlertaUsuarios: Math.max(1, Number(process.env.PRESENCA_ALERTA_USUARIOS || 15)),
   redeLimiteMbps: Math.max(0, Number(process.env.REDE_LIMITE_MBPS || 0)),
   mapboxToken: process.env.MAPBOX_TOKEN || '',

@@ -169,29 +169,50 @@ Quando o lote fecha, o registro não muda de estado: ganha `status_prf = 'fila'`
   - O que a pessoa validou aparece apagado e não pode ser revisado por ela.
 - **Etapa única:** com 1 etapa configurada, a tela Revisão some do menu. O que estava "aguarda revisão" é aprovado na hora, com a validação da 1ª etapa.
 
-### 5.1 Conferência do veículo
+### 5.1 Conferência do veículo (cadastro pela placa)
 
-Na triagem, o veículo da foto tem que ser o da placa lida. A coluna à direita do registro mostra a placa (com Corrigir) e a tabela **Câmera × Cadastro**:
+Na triagem, o veículo da foto tem que ser o da placa lida. A coluna à direita do registro mostra a placa (com **Corrigir**) e a tabela **Câmera × Cadastro**, com o que a base (Denatran) tem para aquela placa:
 
-| Linha | Câmera | Cadastro |
+| Linha | Câmera | Cadastro (PTX Plate Gateway v1) |
 | --- | --- | --- |
-| Tipo | `tipo_veiculo` | tipo / espécie |
-| Marca / modelo | `marca` + `modelo` | marca/modelo |
-| Cor | `cor_veiculo` | cor |
-| Ano · local | — | ano, município/UF |
-| Situação | — | restrição: roubo, furto, bloqueio |
+| Tipo | `tipo_veiculo` | `extra.tipo_veiculo` (ou espécie, ou segmento) |
+| Marca / modelo | `marca` + `modelo` | `marcaModelo` (ou `marca` + `modelo`) |
+| Cor | `cor_veiculo` | `cor` |
+| Ano · local | — | `ano`/`anoModelo`, `municipio`/`uf` |
+| Situação | — | `situacao` e as restrições (`extra.restricao_1` a `4`) |
 
-- **Quando bate:** ✓. **Quando diverge:** a linha fica vermelha e aparece "N dados não conferem".
-- **O que o agente faz quando diverge:**
-  - corrige a placa, se o OCR errou, e a consulta refaz sozinha com a placa nova;
-  - se não tem como corrigir, descarta com "Leitura de placa" ou "Veículo não confere com o cadastro". Este motivo é criado pelo `db-init`.
-- **Comparação:** sem acento e sem maiúsculas. Na cor, valem as 4 primeiras letras (prata = PRATA, branco = branca). Na marca, ela precisa estar contida no "marca/modelo" do cadastro.
-- **Cadastro (Renavam) ainda não ligado:** a tela mostra "Consulta ao cadastro (Renavam) ainda não ligada neste servidor" e o agente confere pela imagem.
-- **Para ligar:** configure `CADASTRO_VEICULO_URL` no `.env`.
-  - O servidor chama `GET <url>/<PLACA>`, com `Authorization: Bearer <CADASTRO_VEICULO_TOKEN>` se houver.
-  - Aceita JSON com `marca_modelo`, `cor`, `tipo`, `ano`, `municipio`, `uf`, `situacao` (ou nomes parecidos: veja `server/src/services/cadastroVeiculo.js`).
-  - A resposta fica guardada 1 h; erro não fica guardado.
-- **Rota interna:** `GET /api/triagem/veiculo/:placa`, para quem tem Registros ou qualquer tela de triagem.
+**Divergências** (a linha fica vermelha, com ✕; quando bate, ✓):
+
+- **Tipo:** compara o grupo, não o nome, porque cada lado usa os seus nomes (SUV, Passeio × AUTOMOVEL, CAMIONETA…). Os grupos são leve, moto, ônibus, caminhão e reboque. Só diverge com grupos diferentes, como moto × carro.
+- **Marca:** a marca da câmera precisa aparecer no cadastro. O prefixo "I/" (importado) é ignorado e os apelidos valem: GM = Chevrolet, VW = Volkswagen, MB = Mercedes-Benz…
+- **Cor:** branco = BRANCA. Prata e cinza contam como iguais, porque a câmera confunde de noite. "Fantasia" não é comparada.
+- **Mensagens:**
+  - com divergência, "Divergência com o cadastro: marca, cor";
+  - placa sem cadastro (404 ou resposta sem dados), coluna **"Cadastro: não encontrado"** e "Placa não encontrada na base Denatran. Confira se o OCR leu certo";
+  - situação irregular ou restrição grave (roubo, furto, judicial, RENAJUD, bloqueio, apreensão…), alerta ⚠ mesmo com o veículo conferindo. Alienação fiduciária e arrendamento aparecem em cinza, só como informação.
+- **O que o agente faz quando diverge:** corrige a placa, se o OCR errou, e a consulta refaz sozinha com a placa nova. Se não tem como corrigir, descarta com "Leitura de placa" ou "Veículo não confere com o cadastro" (motivo criado pelo `db-init`).
+- **Embaixo da tabela:** "Consulta Denatran · data e hora (guardada)".
+
+**Configuração** (Sistema → Configurações → **Consulta do veículo**). Vale na hora; os padrões vêm do `.env` (`CADASTRO_VEICULO_*`):
+
+| Item | Padrão | Observação |
+| --- | --- | --- |
+| Consultar o cadastro do veículo pela placa | ligado se o `.env` tiver URL | Desligado, a tela diz que a consulta está desligada e o agente confere pela imagem |
+| Endereço do serviço | — | Só o endereço base, como `https://servidor` |
+| Caminho da consulta | `/api/v1/plates/{placa}` | `{placa}` vira a placa |
+| Chave de acesso (token) | — | Guardada **criptografada** no banco (AES-256-GCM, a mesma das senhas das câmeras). A tela só mostra o final, e a chave nunca aparece no log |
+| Como enviar a chave | `Authorization: Bearer` | Ou `X-API-Key`, `X-Client-Token`, `Authorization` sem "Bearer", ou `?token=` na URL |
+| Nome da base | Denatran | Aparece na triagem |
+| Guardar cada consulta por | 24 h | A mesma placa não vai de novo à base nesse tempo, porque a consulta pode ser cobrada. Erros (401, 429, 503, sem resposta) não ficam guardados. Mudar o endereço, a chave ou o caminho limpa o que estava guardado |
+| Tempo máximo de espera | 8 s | — |
+
+- **Testar a consulta:** fica no fim do grupo. Consulta uma placa sem cache e mostra o HTTP, o tempo, a URL chamada e os dados que a triagem vai receber.
+- **Erros que aparecem na tela:**
+  - chave recusada (401/403), com "confira a chave em Configurações";
+  - limite de consultas (429);
+  - base fora do ar ou sem resposta.
+- **Rotas internas:** `GET /api/triagem/veiculo/:placa`, para quem tem Registros ou qualquer tela de triagem, e `POST /api/sistema/configuracoes/cadastro/testar {placa}`, para quem tem Configurações · agir.
+- **Código:** `server/src/services/cadastroVeiculo.js` (consulta, normalização, cache) e `ConferenciaVeiculo` em `web/src/components/Triagem.jsx` (tabela e divergências).
 
 ### 5.2 Tela cheia
 
@@ -462,6 +483,7 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | `triagemLoteHora` | `TRIAGEM_LOTE_HORA` | 23 | Hora da rotina da noite; 0 = meia-noite |
 | `sessaoUnica` | `SESSAO_UNICA=0` desliga | ligada | Uma sessão por usuário (seção 11.2) |
 | `sessaoInativaMin` | `SESSAO_INATIVA_MIN` | 5 | Minutos sem uso para liberar um novo login |
+| `cadastroAtivo`, `cadastroUrl`, `cadastroCaminho`, `cadastroChave`, `cadastroAuth`, `cadastroFonte`, `cadastroCacheH`, `cadastroTimeoutS` | `CADASTRO_VEICULO_*` | ver §5.1 | Consulta do veículo pela placa |
 | `triagemTarjaPrf` | `TRIAGEM_TARJA_PRF=0` desliga | ligada | Envia à PRF as fotos com as áreas ocultadas (seção 10) |
 
 ## 13. Onde está no código

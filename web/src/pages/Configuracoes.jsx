@@ -4,7 +4,11 @@ import { api } from '../api.js';
 import { bus, useApp } from '../App.jsx';
 import { Head, fmtDT } from '../ui.jsx';
 
-const fmtV = (it, v) => (it.tipo === 'bool' ? (v ? 'ligado' : 'desligado') : `${Number(v).toLocaleString('pt-BR')}${it.unidade ? ` ${it.unidade}` : ''}`);
+const fmtV = (it, v) => (it.tipo === 'bool' ? (v ? 'ligado' : 'desligado')
+  : it.tipo === 'segredo' ? (v?.definida ? `definida (termina em ${v.final})` : 'em branco')
+    : it.tipo === 'opcao' ? (it.opcoes.find(([k]) => k === v)?.[1] || v)
+      : it.tipo === 'texto' ? (v ? `"${v}"` : 'em branco')
+        : `${Number(v).toLocaleString('pt-BR')}${it.unidade ? ` ${it.unidade}` : ''}`);
 
 export default function Configuracoes() {
   const { toast } = useApp();
@@ -25,7 +29,7 @@ export default function Configuracoes() {
     try {
       setD(await api(`/sistema/configuracoes/${it.chave}`, { method: 'PUT', body: { valor } }));
       setRasc((r) => { const n = { ...r }; delete n[it.chave]; return n; });
-      toast(`${it.nome}: ${fmtV(it, valor)}.`);
+      toast(it.tipo === 'segredo' ? `${it.nome}: ${valor ? 'salva' : 'apagada'}.` : `${it.nome}: ${fmtV(it, valor)}.`);
     } catch (e) { toast(e.message, 'bad'); }
     setSalvando(null);
   };
@@ -66,6 +70,24 @@ export default function Configuracoes() {
                       onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && salvar(it, !it.valor)}>
                       <span className="sw" />{it.valor ? 'Ligado' : 'Desligado'}
                     </span>
+                  ) : it.tipo === 'opcao' ? (
+                    <select className="cfg-sel" value={it.valor} disabled={inativo || salvando === it.chave} onChange={(e) => salvar(it, e.target.value)}>
+                      {it.opcoes.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+                    </select>
+                  ) : it.tipo === 'texto' ? (
+                    <form className="cfg-txtin" onSubmit={(e) => { e.preventDefault(); if (sujo) salvar(it, r); }}>
+                      <input type="text" value={r ?? it.valor ?? ''} placeholder={it.placeholder || ''} disabled={inativo} spellCheck={false}
+                        onChange={(e) => setRasc({ ...rasc, [it.chave]: e.target.value })} />
+                      {sujo && <button className="btn sm pri" disabled={salvando === it.chave}>Salvar</button>}
+                    </form>
+                  ) : it.tipo === 'segredo' ? (
+                    <form className="cfg-txtin" onSubmit={(e) => { e.preventDefault(); if (r) salvar(it, r); }}>
+                      <span className={`cfg-seg ${it.valor?.definida ? 'ok' : ''}`}>{it.valor?.definida ? `Definida · …${it.valor.final}` : 'Não definida'}</span>
+                      <input type="password" autoComplete="new-password" value={r ?? ''} placeholder={it.valor?.definida ? 'Nova chave (para trocar)' : 'Cole a chave'} disabled={inativo}
+                        onChange={(e) => setRasc({ ...rasc, [it.chave]: e.target.value })} />
+                      {r ? <button className="btn sm pri" disabled={salvando === it.chave}>Salvar</button>
+                        : it.valor?.definida && <button type="button" className="btn sm" disabled={inativo} onClick={() => window.confirm('Apagar a chave de acesso?') && salvar(it, '')}>Apagar</button>}
+                    </form>
                   ) : (
                     <form className="cfg-num" onSubmit={(e) => { e.preventDefault(); if (sujo) salvar(it, Number(r)); }}>
                       <input type="number" min={it.min} max={it.max} value={r ?? it.valor} disabled={inativo}
@@ -78,8 +100,47 @@ export default function Configuracoes() {
               </div>
             );
           })}
+          {g === 'cadastro' && <TesteCadastro ativo={!!valorDe('cadastroAtivo')} />}
         </section>
       ))}
     </>
+  );
+}
+
+/** Testar a consulta do veículo com uma placa (vai sempre à base, sem cache). */
+function TesteCadastro({ ativo }) {
+  const [placa, setPlaca] = useState('');
+  const [r, setR] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const testar = async (e) => {
+    e.preventDefault();
+    setBusy(true); setR(null);
+    try { setR(await api('/sistema/configuracoes/cadastro/testar', { method: 'POST', body: { placa } })); } catch (err) { setR({ ok: false, motivo: err.message }); }
+    setBusy(false);
+  };
+  const d = r?.dados;
+  return (
+    <div className={`cfg-item sub ${ativo ? '' : 'inativo'}`}>
+      <div className="cfg-txt"><b>Testar a consulta</b><p>Consulta uma placa agora, sem usar o cache, e mostra o que a triagem vai receber. Bom para conferir endereço, caminho e chave.</p>
+        {r && (
+          <div className={`cfg-teste ${r.ok && d?.encontrado !== false ? 'ok' : r.ok ? 'warn' : 'bad'}`}>
+            <div>{r.status ? `HTTP ${r.status}` : 'Sem resposta'}{r.ms != null && ` · ${r.ms} ms`}{r.url && <span className="mono"> · {r.url}</span>}</div>
+            {!r.ok ? <div><b>{d?.motivo || r.motivo}</b></div>
+              : d?.encontrado === false ? <div><b>{d.motivo}</b></div>
+                : <div className="cfg-teste-d">
+                    <span><small>Tipo</small>{d.tipo || '—'}</span><span><small>Marca / modelo</small>{d.marca_modelo || '—'}</span><span><small>Cor</small>{d.cor || '—'}</span>
+                    <span><small>Ano</small>{[d.ano, d.ano_modelo].filter(Boolean).join('/') || '—'}</span><span><small>Município</small>{[d.municipio, d.uf].filter(Boolean).join('/') || '—'}</span>
+                    <span><small>Situação</small>{d.situacao || '—'}</span><span><small>Restrições</small>{d.restricoes?.length ? d.restricoes.join(' · ') : 'nenhuma'}</span>
+                  </div>}
+          </div>
+        )}
+      </div>
+      <div className="cfg-ctl">
+        <form className="cfg-txtin" onSubmit={testar}>
+          <input type="text" value={placa} maxLength={8} placeholder="ABC1D23" onChange={(e) => setPlaca(e.target.value.toUpperCase())} style={{ width: 110 }} disabled={!ativo} />
+          <button className="btn sm pri" disabled={busy || !ativo || placa.length < 7}>{busy ? 'Consultando…' : 'Testar'}</button>
+        </form>
+      </div>
+    </div>
   );
 }

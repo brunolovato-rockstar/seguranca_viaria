@@ -1692,3 +1692,21 @@ tr.inativo td { opacity: .55; }
 .ses-regra.off { background: var(--warn-bg); }
 .ses-regra svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--blue); } .ses-regra.off svg { color: var(--warn); }
 .pres-u { position: relative; } .pres-enc { margin-left: 8px; flex: none; }
+/* Configurações: campos de texto, opção, chave secreta e teste da consulta do veículo */
+.cfg-sel, .cfg-txtin input { height: 32px; padding: 0 10px; border: 1px solid var(--line2); border-radius: 4px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; }
+.cfg-sel { max-width: 300px; }
+.cfg-txtin { display: flex; align-items: center; gap: 8px; }
+.cfg-txtin input[type=text] { width: 300px; font-family: var(--fm); font-size: 12.5px; }
+.cfg-txtin input[type=password] { width: 220px; }
+.cfg-seg { font-size: 12px; padding: 3px 8px; border-radius: 4px; background: var(--mute-bg); color: var(--muted); white-space: nowrap; }
+.cfg-seg.ok { background: var(--ok-bg); color: var(--ok); }
+.cfg-teste { margin-top: 8px; padding: 8px 10px; border-radius: 4px; border-left: 3px solid var(--line2); background: var(--panel2); font-size: 12.5px; display: flex; flex-direction: column; gap: 6px; }
+.cfg-teste.ok { border-left-color: var(--ok); } .cfg-teste.warn { border-left-color: var(--warn); } .cfg-teste.bad { border-left-color: var(--bad); }
+.cfg-teste .mono { color: var(--dim); word-break: break-all; }
+.cfg-teste-d { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; }
+.cfg-teste-d span { display: flex; flex-direction: column; } .cfg-teste-d small { font-size: 11px; color: var(--muted); }
+/* conferência do veículo × cadastro */
+.tri-nf { color: var(--bad); font-weight: 700; }
+.tri-restr { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .tri-restr span { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: var(--mute-bg); color: var(--muted); font-weight: 600; }
+.tri-restr span.grave { background: var(--bad-bg); color: var(--bad); }
+.tri-veic-qd { display: block; margin-top: 4px; font-size: 11px; color: var(--dim); }

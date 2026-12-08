@@ -124,7 +124,8 @@ O menu e a API seguem o perfil de cada usuário. As regras completas ficam em [d
 | --- | --- |
 | Fluxo, estados e transições da triagem | TRIAGEM.md §1–3 |
 | Triagem ao vivo: distribuição, status do agente, vídeo da infração | §4 |
-| Passivo e revisão, conferência do veículo (Renavam), tela cheia | §5–5.2 |
+| Passivo e revisão, tela cheia | §5, §5.2 |
+| **Conferência do veículo pelo cadastro da placa** (Denatran via PTX Plate Gateway): divergências, não encontrado, restrições, configuração e teste | §5.1 |
 | Pop-up do registro: cabe na tela; **Triar agora** (T); borda âmbar quando outro usuário está com o registro | §5.3 |
 | Descarte, lotes e API da PRF (v1.3) | §6–7 |
 | Prazo de 25 dias e alertas | §8 |

@@ -4,10 +4,12 @@
 import { q } from '../db.js';
 import { config } from '../config.js';
 import { getCaptura, setCaptura } from './cameraManager.js';
+import { encrypt, decrypt } from '../crypto.js';
 
 const padraoEnv = {}; // valor de cada chave vindo do .env (antes de qualquer mudança pela tela)
 
-/** O que aparece na tela. tipo: 'bool' | 'int'. get/set especiais quando o valor não mora no config. */
+/** O que aparece na tela. tipo: 'bool' | 'int' | 'texto' | 'opcao' (opcoes: [[valor, nome]]) | 'segredo' (guardado criptografado,
+ *  nunca volta para a tela: só "definida · termina em …"). get/set especiais quando o valor não mora no config. */
 export const DEFS = [
   { grupo: 'video', chave: 'clipesAtivo', tipo: 'bool', nome: 'Clipe de vídeo em cada infração',
     desc: 'Guarda os últimos minutos do vídeo de cada câmera com RTSP e salva um MP4 curto junto de cada infração (aba "Vídeo da infração" e API da PRF).',
@@ -33,6 +35,26 @@ export const DEFS = [
   { grupo: 'uso', chave: 'redeLimiteMbps', tipo: 'int', min: 0, max: 100000, unidade: 'Mbps', nome: 'Velocidade de saída do link do servidor',
     desc: 'Usada para mostrar o % de uso da rede no topo. 0 = não mostrar.' },
 
+  { grupo: 'cadastro', chave: 'cadastroAtivo', tipo: 'bool', nome: 'Consultar o cadastro do veículo pela placa',
+    desc: 'Na triagem, o painel do registro mostra o que a base diz da placa (tipo, marca/modelo, cor, ano, município, situação e restrições) ao lado do que a câmera viu, e marca as divergências. Corrigir a placa consulta de novo.',
+    aplicar: async () => (await import('./cadastroVeiculo.js')).limparCacheCadastro() },
+  { grupo: 'cadastro', chave: 'cadastroUrl', tipo: 'texto', nome: 'Endereço do serviço', placeholder: 'https://servidor-da-api', depende: 'cadastroAtivo',
+    desc: 'Endereço base da API de consulta (sem a placa).', validar: (v) => (!v || /^https?:\/\/[^\s]+$/i.test(v) ? v.replace(/\/+$/, '') : null),
+    aplicar: async () => (await import('./cadastroVeiculo.js')).limparCacheCadastro() },
+  { grupo: 'cadastro', chave: 'cadastroCaminho', tipo: 'texto', nome: 'Caminho da consulta', depende: 'cadastroAtivo',
+    desc: '{placa} vira a placa consultada. PTX API Plate Gateway (contrato v1): /api/v1/plates/{placa}.', validar: (v) => (v && v.startsWith('/') ? v : null),
+    aplicar: async () => (await import('./cadastroVeiculo.js')).limparCacheCadastro() },
+  { grupo: 'cadastro', chave: 'cadastroChave', tipo: 'segredo', nome: 'Chave de acesso (token)', depende: 'cadastroAtivo',
+    desc: 'Guardada criptografada no banco; depois de salva, a tela mostra só o final.',
+    aplicar: async () => (await import('./cadastroVeiculo.js')).limparCacheCadastro() },
+  { grupo: 'cadastro', chave: 'cadastroAuth', tipo: 'opcao', nome: 'Como enviar a chave', depende: 'cadastroAtivo',
+    opcoes: [['bearer', 'Authorization: Bearer <chave>'], ['x-api-key', 'X-API-Key: <chave>'], ['x-client-token', 'X-Client-Token: <chave>'], ['authorization', 'Authorization: <chave>'], ['query', 'Na URL: ?token=<chave>']] },
+  { grupo: 'cadastro', chave: 'cadastroFonte', tipo: 'texto', nome: 'Nome da base (aparece na triagem)', depende: 'cadastroAtivo', validar: (v) => (v ? v.slice(0, 40) : null) },
+  { grupo: 'cadastro', chave: 'cadastroCacheH', tipo: 'int', min: 0, max: 720, unidade: 'h', nome: 'Guardar cada consulta por', depende: 'cadastroAtivo',
+    desc: 'A mesma placa não é consultada de novo nesse tempo (a consulta pode ser cobrada por requisição). 0 = sempre consultar. Erros e falhas de conexão não ficam guardados.',
+    aplicar: async () => (await import('./cadastroVeiculo.js')).limparCacheCadastro() },
+  { grupo: 'cadastro', chave: 'cadastroTimeoutS', tipo: 'int', min: 2, max: 60, unidade: 's', nome: 'Tempo máximo de espera da resposta', depende: 'cadastroAtivo' },
+
   { grupo: 'acesso', chave: 'sessaoUnica', tipo: 'bool', nome: 'Uma sessão por usuário',
     desc: 'Ligado, o mesmo usuário não entra em dois lugares ao mesmo tempo: o segundo login é recusado enquanto a primeira sessão estiver em uso. O administrador pode encerrar a sessão pelo selo "online" do topo ou pela tela Usuários e perfis.' },
   { grupo: 'acesso', chave: 'sessaoInativaMin', tipo: 'int', min: 2, max: 240, unidade: 'min', nome: 'Sessão sem uso libera um novo login depois de',
@@ -53,7 +75,7 @@ export const DEFS = [
   { grupo: 'triagem', chave: 'triagemLoteHora', tipo: 'int', min: 0, max: 23, unidade: 'h', nome: 'Hora da rotina da noite (fecha os lotes do dia)',
     desc: 'Nesta hora os lotes abertos fecham e ficam liberados para a PRF. O que for aprovado depois entra no lote do dia seguinte.', depende: 'triagemAtiva' },
 ];
-export const GRUPOS = { video: 'Vídeo', registros: 'Registros e dados', uso: 'Uso do sistema', acesso: 'Acesso e sessões', triagem: 'Triagem de infrações' };
+export const GRUPOS = { video: 'Vídeo', registros: 'Registros e dados', uso: 'Uso do sistema', acesso: 'Acesso e sessões', cadastro: 'Consulta do veículo (cadastro pela placa)', triagem: 'Triagem de infrações' };
 
 const def = (k) => DEFS.find((d) => d.chave === k);
 const ler = (d) => (d.get ? d.get() : config[d.chave]);
@@ -61,6 +83,15 @@ async function gravar(d, v) { if (d.set) await d.set(v); else config[d.chave] = 
 
 function validar(d, bruto) {
   if (d.tipo === 'bool') return bruto === true || bruto === 'true' || bruto === 1 || bruto === '1';
+  if (d.tipo === 'texto' || d.tipo === 'segredo') {
+    const t = String(bruto ?? '').trim().slice(0, 400);
+    if (d.validar && t) { const v = d.validar(t); if (v == null) throw Object.assign(new Error(`${d.nome}: valor inválido.`), { status: 400 }); return v; }
+    return t;
+  }
+  if (d.tipo === 'opcao') {
+    if (!d.opcoes.some(([v]) => v === bruto)) throw Object.assign(new Error(`${d.nome}: opção inválida.`), { status: 400 });
+    return bruto;
+  }
   const n = Math.round(Number(bruto));
   if (!Number.isFinite(n)) throw Object.assign(new Error(`${d.nome}: informe um número.`), { status: 400 });
   if (n < d.min || n > d.max) throw Object.assign(new Error(`${d.nome}: use um valor entre ${d.min} e ${d.max}.`), { status: 400 });
@@ -75,7 +106,10 @@ export async function carregarConfiguracoes() {
   for (const r of rows) {
     const d = def(r.chave);
     if (!d || d.semPadrao) continue;
-    try { await gravar(d, validar(d, JSON.parse(r.valor))); } catch { /* valor antigo inválido: fica o do .env */ }
+    try {
+      const bruto = JSON.parse(r.valor);
+      await gravar(d, validar(d, d.tipo === 'segredo' ? decrypt(bruto) : bruto));
+    } catch { /* valor antigo inválido: fica o do .env */ }
   }
   if (rows.length) console.log(`[configurações] ${rows.length} ajuste(s) da tela aplicados sobre o .env`);
 }
@@ -83,9 +117,13 @@ export async function carregarConfiguracoes() {
 export async function listarConfiguracoes() {
   const salvos = new Map((await q('SELECT c.chave, c.atualizado_em, u.usuario FROM configuracoes c LEFT JOIN usuarios u ON u.id=c.atualizado_por').catch(() => []))
     .map((r) => [r.chave, r]));
+  const mascara = (v) => (v ? { definida: true, final: String(v).slice(-4) } : { definida: false });
   return DEFS.map((d) => ({
     grupo: d.grupo, chave: d.chave, tipo: d.tipo, nome: d.nome, desc: d.desc || null, min: d.min ?? null, max: d.max ?? null, unidade: d.unidade || null,
-    depende: d.depende || null, valor: ler(d), padrao: d.semPadrao ? null : padraoEnv[d.chave],
+    opcoes: d.opcoes || null, placeholder: d.placeholder || null,
+    depende: d.depende || null,
+    valor: d.tipo === 'segredo' ? mascara(ler(d)) : ler(d),
+    padrao: d.semPadrao ? null : d.tipo === 'segredo' ? mascara(padraoEnv[d.chave]) : padraoEnv[d.chave],
     alterado: salvos.has(d.chave) ? { por: salvos.get(d.chave).usuario, em: salvos.get(d.chave).atualizado_em } : null,
   }));
 }
@@ -99,10 +137,10 @@ export async function alterarConfiguracao(chave, valor, user) {
   if (!d.semPadrao && v === padraoEnv[chave]) await q('DELETE FROM configuracoes WHERE chave=?', [chave]); // igual ao .env: não precisa guardar
   else if (!d.semPadrao) {
     await q(`INSERT INTO configuracoes (chave, valor, atualizado_por) VALUES (?,?,?)
-             ON DUPLICATE KEY UPDATE valor=VALUES(valor), atualizado_por=VALUES(atualizado_por), atualizado_em=NOW()`, [chave, JSON.stringify(v), user?.id ?? null]);
+             ON DUPLICATE KEY UPDATE valor=VALUES(valor), atualizado_por=VALUES(atualizado_por), atualizado_em=NOW()`, [chave, JSON.stringify(d.tipo === 'segredo' ? encrypt(v) || '' : v), user?.id ?? null]);
   }
   if (d.aplicar) await d.aplicar();
-  console.warn(`[configurações] ${user?.usuario || '?'}: ${d.nome} ${fmt(antes)} → ${fmt(v)}`);
+  console.warn(`[configurações] ${user?.usuario || '?'}: ${d.nome} ${d.tipo === 'segredo' ? (v ? 'alterada' : 'apagada') : `${fmt(antes)} → ${fmt(v)}`}`); // segredo nunca no log
   return v;
 }
 

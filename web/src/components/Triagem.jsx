@@ -218,16 +218,44 @@ const COR_PT = { white: 'Branca', black: 'Preta', silver: 'Prata', gray: 'Cinza'
   brown: 'Marrom', orange: 'Laranja', purple: 'Roxa', pink: 'Rosa', gold: 'Dourada', beige: 'Bege' };
 const pt = (m, v) => (v ? m[String(v).toLowerCase().replace(/[^a-z]/g, '')] || m[String(v).trim().toLowerCase()] || v : null);
 const sem = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-/** Bate? true / false / null (sem dado para comparar). Cor no feminino/masculino, marca contida no "marca/modelo" do cadastro. */
+// grupo do tipo: o cadastro usa as espécies/tipos do Denatran (AUTOMOVEL, CAMIONETA, CAMINHONETE, UTILITARIO, MOTOCICLETA…),
+// a câmera usa os seus (Passeio, SUV, Caminhonete…). Só é divergência quando o grupo é outro (ex.: moto × carro).
+const GRUPO_TIPO = [
+  ['moto', /moto|ciclomotor|triciclo|quadriciclo/],
+  ['onibus', /onibus|microonibus|micro-onibus/],
+  ['caminhao', /caminhao(?! ?ete)|trator|chassi|tanque/],
+  ['reboque', /reboque|semi-?reboque/],
+  ['leve', /passeio|automovel|sedan|hatch|suv|camioneta|caminhonete|pickup|pick-up|utilitario|van|minivan|misto|jipe|perua|station/],
+];
+const grupoTipo = (v) => { const t = sem(v).replace(/\s+/g, ' '); return GRUPO_TIPO.find(([, rx]) => rx.test(t))?.[0] || null; };
+// marcas com outro nome no cadastro (GM, VW, M.BENZ…); o cadastro também traz "I/" (importado) e "MARCA/MODELO"
+const MARCA_ALIAS = { chevrolet: ['gm', 'chev'], volkswagen: ['vw', 'volks'], 'mercedes-benz': ['mb', 'mbenz', 'mercedes', 'm.benz'], mercedes: ['mb', 'mbenz', 'm.benz'],
+  'land rover': ['lr', 'landrover'], citroen: ['citroen'], hyundai: ['hyundai', 'hyunday'], caoa: ['caoa'], 'great wall': ['gwm'], byd: ['byd'] };
+function marcaBate(cam, cad) {
+  const a = sem(cam).trim(); const b = ` ${sem(cad).replace(/^i\s*\//, '').replace(/[/.\-_]/g, ' ')} `;
+  const nomes = [a, ...(MARCA_ALIAS[a] || []), a.split(' ')[0]].filter((n) => n.length >= 2);
+  return nomes.some((n) => b.includes(` ${n.replace(/[.\-]/g, ' ').trim()} `) || b.includes(` ${n.replace(/[.\-\s]/g, '')}`));
+}
+// cor: Branca/Branco, Prata ≈ Cinza (a câmera confunde de noite); "Fantasia" e "Não identificada" não comparam
+const COR_GRUPO = (v) => {
+  const t = sem(v).trim();
+  if (!t || /fantasia|nao ident|indefin/.test(t)) return null;
+  if (/^(prat|cinz)/.test(t)) return 'prata/cinza';
+  return t.slice(0, 4);
+};
+/** Bate? true / false / null (sem dado para comparar). */
 function bate(campo, det, cad) {
   if (!det || !cad) return null;
-  const a = sem(det), b = sem(cad);
-  if (campo === 'cor') return a.slice(0, 4) === b.slice(0, 4);
-  if (campo === 'marca') return b.includes(a) || a.includes(b.split(/[ /]/)[0]);
-  return a === b || b.includes(a) || a.includes(b);
+  if (campo === 'cor') { const a = COR_GRUPO(det), b = COR_GRUPO(cad); return a && b ? a === b : null; }
+  if (campo === 'marca') return marcaBate(String(det).split(' ')[0], cad) || marcaBate(det, cad);
+  if (campo === 'tipo') { const a = grupoTipo(det), b = grupoTipo(cad); return a && b ? a === b : null; }
+  return null;
 }
+const ALERTA_SITUACAO = /roubo|furto|restri|clonad|bloque|apreens|baixad|sinistr|alerta/i;
+// restrições que pedem atenção (roubo, judicial, bloqueio…); alienação/arrendamento são só informativas (veículo financiado)
+const RESTR_GRAVE = /roubo|furto|judicial|renajud|bloque|apreens|administrativ|clonad|sinistr|baixa|alerta|policial/i;
 
-/** Placa + tabela "Câmera × Cadastro": na triagem o veículo da foto tem que ser o da placa. */
+/** Placa + tabela "Câmera × Cadastro": na triagem o veículo da foto tem que ser o da placa. Corrigir a placa consulta de novo. */
 export function ConferenciaVeiculo({ ev, vm }) {
   const [cad, setCad] = useState(null);
   useEffect(() => {
@@ -237,18 +265,22 @@ export function ConferenciaVeiculo({ ev, vm }) {
     api(`/triagem/veiculo/${encodeURIComponent(ev.placa)}`).then((r) => vivo && setCad(r)).catch((e) => vivo && setCad({ disponivel: false, motivo: e.message }));
     return () => { vivo = false; };
   }, [ev?.placa]);
-  const c = cad?.disponivel ? cad : null;
+  const naoEncontrado = cad?.disponivel && cad.encontrado === false;
+  const c = cad?.disponivel && cad.encontrado !== false ? cad : null;
   const linhas = [
     ['Tipo', pt(TIPO_PT, ev.tipo_veiculo), c?.tipo, 'tipo'],
     ['Marca / modelo', [ev.marca, ev.modelo].filter(Boolean).join(' ') || null, c?.marca_modelo, 'marca'],
     ['Cor', pt(COR_PT, ev.cor_veiculo), c?.cor, 'cor'],
   ];
   const vel = vm ? `${Number(vm.velocidade).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km/h (média)` : ev.velocidade != null ? `${ev.velocidade} km/h` : null;
-  const divergencias = c ? linhas.filter(([, d, k, campo]) => bate(campo, d, k) === false).length : 0;
+  const div = c ? linhas.filter(([, d, k, campo]) => bate(campo, d, k) === false).map(([n]) => n.split(' ')[0].toLowerCase()) : [];
+  const graves = c?.restricoes?.filter((r) => RESTR_GRAVE.test(sem(r))) || [];
+  const alertaSit = c && ((c.situacao && ALERTA_SITUACAO.test(sem(c.situacao)) && !/^\s*(sem|nenhuma)\b/i.test(c.situacao)) || graves.length > 0);
+  const quando = cad?.consultado_em ? new Date(cad.consultado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '') : null;
   return (
     <div className="tri-veic">
       <table>
-        <thead><tr><th /><th>Câmera</th><th>Cadastro{c?.fonte ? ` (${c.fonte})` : ''}</th><th /></tr></thead>
+        <thead><tr><th /><th>Câmera</th><th>{naoEncontrado ? <span className="tri-nf">Cadastro: não encontrado</span> : <>Cadastro{c?.fonte ? ` (${c.fonte})` : ''}</>}</th><th /></tr></thead>
         <tbody>
           {linhas.map(([nome, d, k, campo]) => {
             const ok = c ? bate(campo, d, k) : null;
@@ -259,16 +291,22 @@ export function ConferenciaVeiculo({ ev, vm }) {
               </tr>
             );
           })}
-          {c && (c.ano || c.municipio) && <tr><th>Ano · local</th><td className="muted">—</td><td>{[c.ano, [c.municipio, c.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ')}</td><td /></tr>}
-          {c?.situacao && <tr className={/roubo|furto|restri|clonad|bloque/i.test(c.situacao) && !/^\s*(sem|nenhuma)\b/i.test(c.situacao) ? 'diverge' : ''}><th>Situação</th><td className="muted">—</td><td>{c.situacao}</td><td /></tr>}
+          {c && (c.ano || c.ano_modelo || c.municipio) && <tr><th>Ano · local</th><td className="muted">—</td><td>{[[c.ano, c.ano_modelo].filter(Boolean).join('/'), [c.municipio, c.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ')}</td><td /></tr>}
+          {c && (c.situacao || c.restricoes?.length > 0) && (
+            <tr className={alertaSit ? 'diverge' : ''}><th>Situação</th><td className="muted">—</td>
+              <td>{c.situacao || '—'}{c.restricoes?.length > 0 && <div className="tri-restr">{c.restricoes.map((r) => <span key={r} className={RESTR_GRAVE.test(sem(r)) ? 'grave' : ''}>{r}</span>)}</div>}</td><td>{alertaSit ? <Icon n="alert" className="i bad" /> : null}</td></tr>
+          )}
           {vel && <tr><th>Velocidade</th><td>{vel}</td><td /><td /></tr>}
         </tbody>
       </table>
       {!ev.placa ? <div className="tri-veic-nota">Placa não lida: informe a placa para conferir o veículo.</div>
-        : !cad ? <div className="tri-veic-nota">Consultando o cadastro…</div>
-          : !c ? <div className="tri-veic-nota"><Icon n="info" /><span>{cad.motivo || 'Cadastro indisponível'}. Confira o veículo pela imagem.</span></div>
-            : divergencias ? <div className="tri-veic-nota bad"><Icon n="x" /><span><b>{divergencias} {divergencias === 1 ? 'dado não confere' : 'dados não conferem'}</b> com o cadastro. Confira a placa: corrija se o OCR errou, ou descarte com "Leitura de placa" ou "Veículo não confere com o cadastro".</span></div>
-              : <div className="tri-veic-nota ok"><Icon n="check" /><span>Veículo confere com o cadastro da placa.</span></div>}
+        : !cad ? <div className="tri-veic-nota">Consultando o cadastro de {ev.placa}…</div>
+          : naoEncontrado ? <div className="tri-veic-nota bad"><Icon n="x" /><span><b>{ev.placa} não encontrada na base {cad.fonte}.</b> Confira se o OCR leu certo: se errou, corrija a placa (consulta de novo); se a placa é essa mesmo, decida pela imagem.</span></div>
+            : !c ? <div className="tri-veic-nota"><Icon n="info" /><span>{cad.motivo || 'Cadastro indisponível'}. Confira o veículo pela imagem.</span></div>
+              : div.length ? <div className="tri-veic-nota bad"><Icon n="x" /><span><b>Divergência com o cadastro: {div.join(', ')}.</b> O que a câmera viu não é o que a base tem para {ev.placa}. Confira a placa: corrija se o OCR errou, ou descarte com "Leitura de placa" ou "Veículo não confere com o cadastro".</span></div>
+                : alertaSit ? <div className="tri-veic-nota bad"><Icon n="alert" /><span><b>Atenção à situação do veículo no cadastro.</b> O veículo confere, mas a base aponta {graves.length ? `restrição: ${graves.join(', ').toLowerCase()}` : `situação "${c.situacao}"`}.</span></div>
+                  : <div className="tri-veic-nota ok"><Icon n="check" /><span>Veículo confere com o cadastro da placa.</span></div>}
+      {quando && (c || naoEncontrado) && <small className="tri-veic-qd">Consulta {cad.fonte} · {quando}{cad.do_cache ? ' (guardada)' : ''}</small>}
     </div>
   );
 }

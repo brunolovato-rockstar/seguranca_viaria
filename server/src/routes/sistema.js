@@ -95,6 +95,10 @@ sistemaRouter.put('/configuracoes/:chave', cfg, resp(async (req, res) => {
   await alterarConfiguracao(req.params.chave, req.body?.valor, req.user);
   res.json({ grupos: GRUPOS, itens: await listarConfiguracoes() });
 }));
+sistemaRouter.post('/configuracoes/cadastro/testar', cfg, resp(async (req, res) => {
+  const { testarConsulta } = await import('../services/cadastroVeiculo.js');
+  res.json(await testarConsulta(req.body?.placa));
+}));
 sistemaRouter.delete('/configuracoes/:chave', cfg, resp(async (req, res) => {
   await restaurarConfiguracao(req.params.chave, req.user);
   res.json({ grupos: GRUPOS, itens: await listarConfiguracoes() });
