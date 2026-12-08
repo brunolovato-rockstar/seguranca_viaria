@@ -35,8 +35,9 @@ export const config = {
   clipesRetencaoDias: Math.max(1, Number(process.env.CLIPES_RETENCAO_DIAS || 15)),
   go2rtcRtsp: process.env.GO2RTC_RTSP || 'rtsp://127.0.0.1:8554',
   // Selo "online" do topo: aviso de servidor carregado e velocidade do link (0 = não mostrar o % de rede)
-  // uma sessão por usuário: novo login é recusado enquanto a outra estiver em uso (Configurações → Acesso)
-  sessaoUnica: process.env.SESSAO_UNICA !== '0',
+  // uma sessão por usuário: novo login é recusado enquanto a outra estiver em uso (Configurações → Acesso).
+  // Desligada por padrão: liga com SESSAO_UNICA=1 ou pela tela.
+  sessaoUnica: process.env.SESSAO_UNICA === '1',
   sessaoInativaMin: Math.min(240, Math.max(2, Number(process.env.SESSAO_INATIVA_MIN || 5))),
   // consulta do veículo pela placa (cadastro / Denatran) — também muda em Configurações → Consulta do veículo
   cadastroAtivo: process.env.CADASTRO_VEICULO_ATIVO ? process.env.CADASTRO_VEICULO_ATIVO !== '0' : !!process.env.CADASTRO_VEICULO_URL,

@@ -452,7 +452,7 @@ Canal para quem usa o sistema mandar melhorias, problemas e dúvidas à equipe.
 
 ### 11.2 Uma sessão por usuário
 
-O mesmo usuário não fica logado em dois lugares ao mesmo tempo. A regra é ligada por padrão e muda em Configurações → Acesso e sessões, ou no `.env` com `SESSAO_UNICA=0`.
+O mesmo usuário não fica logado em dois lugares ao mesmo tempo. A regra vem **desligada por padrão** e liga em Configurações → Acesso e sessões, ou no `.env` com `SESSAO_UNICA=1`. Desligada, o mesmo usuário entra em quantos lugares quiser; as sessões continuam registradas e a aba Sessões e o botão Encerrar seguem funcionando.
 
 - **Login:** cria uma sessão (tabela `sessoes`) e o id vai no token (`sid`).
 - **Em uso:** a sessão está em uso se não foi encerrada, não expirou (12 h, ou 7 dias com "Manter conectado") e teve uso nos últimos **N minutos**.
@@ -467,7 +467,8 @@ O mesmo usuário não fica logado em dois lugares ao mesmo tempo. A regra é lig
 - **Administrador:** encerra uma sessão por Usuários e perfis → **Sessões** ou pelo selo "online" do topo, botão **Encerrar**. É preciso ter Usuários · agir.
   - A tela da pessoa volta para o login na hora, pelo WebSocket, com o aviso "Sua sessão foi encerrada: o administrador (…) encerrou".
   - Quem tem Usuários · ver vê a lista de sessões.
-- **Ao atualizar o servidor:** tokens emitidos antes deste controle não têm `sid`. Com a regra ligada, todo mundo precisa entrar de novo uma vez.
+- **Ao ligar a regra:** tokens emitidos antes deste controle não têm `sid`. Com a regra ligada, quem entrou antes precisa entrar de novo uma vez.
+- **Cuidado com usuário compartilhado:** com a regra ligada, um usuário usado por várias pessoas (o admin, por exemplo) bloqueia as outras. Nesse caso, crie um usuário para cada pessoa antes de ligar.
 - **Código:** `server/src/services/sessoes.js`, `requireAuth` e login em `server/src/auth.js`, renovação e derrubada em `server/src/ws.js`. Rotas `GET /api/auth/sessoes` e `POST /api/auth/sessoes/:id/encerrar`.
 
 ## 12. Configurações
@@ -481,7 +482,7 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | `triagemPrazoDias` | `TRIAGEM_PRAZO_DIAS` | 25 | Prazo da infração até a notificação |
 | `triagemAlerta1Dias` / `2` / `3` | `TRIAGEM_ALERTA1_DIAS` … | 15 / 20 / 23 | 0 = sem o alerta |
 | `triagemLoteHora` | `TRIAGEM_LOTE_HORA` | 23 | Hora da rotina da noite; 0 = meia-noite |
-| `sessaoUnica` | `SESSAO_UNICA=0` desliga | ligada | Uma sessão por usuário (seção 11.2) |
+| `sessaoUnica` | `SESSAO_UNICA=1` liga | desligada | Uma sessão por usuário (seção 11.2) |
 | `sessaoInativaMin` | `SESSAO_INATIVA_MIN` | 5 | Minutos sem uso para liberar um novo login |
 | `cadastroAtivo`, `cadastroUrl`, `cadastroCaminho`, `cadastroChave`, `cadastroAuth`, `cadastroFonte`, `cadastroCacheH`, `cadastroTimeoutS` | `CADASTRO_VEICULO_*` | ver §5.1 | Consulta do veículo pela placa |
 | `triagemTarjaPrf` | `TRIAGEM_TARJA_PRF=0` desliga | ligada | Envia à PRF as fotos com as áreas ocultadas (seção 10) |
