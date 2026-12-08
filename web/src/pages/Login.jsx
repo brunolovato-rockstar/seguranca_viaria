@@ -5,6 +5,8 @@ import { Icon } from '../ui.jsx';
 import bg from '../assets/bg.jpg';
 import logo from '../assets/logo_allwhite.png';
 
+const hm = (t) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
 export default function Login() {
   const { setUser } = useApp();
   const [usuario, setUsuario] = useState('');
@@ -12,17 +14,20 @@ export default function Login() {
   const [manter, setManter] = useState(true);
   const [ver, setVer] = useState(false);
   const [erro, setErro] = useState('');
+  const [aviso, setAviso] = useState(() => { const m = sessionStorage.getItem('sv_saida'); sessionStorage.removeItem('sv_saida'); return m || ''; });
+  const [emUso, setEmUso] = useState(null); // login recusado: o usuário já está conectado em outro lugar
   const [busy, setBusy] = useState(false);
 
   const entrar = async (e) => {
     e.preventDefault();
-    setErro('');
+    setErro(''); setAviso(''); setEmUso(null);
     setBusy(true);
     try {
       const r = await api('/auth/login', { method: 'POST', body: { usuario, senha, manter } });
       setToken(r.token, manter);
       setUser(r.usuario);
     } catch (err) {
+      if (err.dados?.codigo === 'sessao_em_uso') setEmUso(err.dados.sessao);
       setErro(err.message);
     } finally {
       setBusy(false);
@@ -49,7 +54,19 @@ export default function Login() {
             <a className="link" href="#" onClick={(e) => { e.preventDefault(); setErro('Peça ao administrador para redefinir sua senha.'); }}>Esqueci a senha</a>
           </div>
           <button className="go" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
-          {erro && <div className="err">{erro}</div>}
+          {aviso && !erro && <div className="err info">{aviso}</div>}
+          {erro && (
+            <div className="err">{erro}
+              {emUso && (
+                <ul className="lg-sessao">
+                  <li>Conectado desde {hm(emUso.desde)}{emUso.mesmo_ip ? ' (pelo mesmo endereço de rede deste computador)' : ''}.</li>
+                  <li>Se for você em outra janela ou computador, saia por lá (menu do usuário → Sair).</li>
+                  <li>Se a outra janela já foi fechada, o login fica liberado às <b>{hm(emUso.libera_em)}</b> ({emUso.inativa_min} min sem uso).</li>
+                  <li>Ou peça ao administrador para encerrar a sessão.</li>
+                </ul>
+              )}
+            </div>
+          )}
         </form>
         <div className="lg-feats">
           <div><svg viewBox="0 0 24 24"><path d="M5 17h14v-4l-2-5H7l-2 5z" /><path d="M5 13h14M6 17v2M18 17v2" /></svg>Monitoramento<br />de veículos</div>

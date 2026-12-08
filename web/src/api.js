@@ -16,12 +16,14 @@ export async function api(path, { method = 'GET', body } = {}) {
     headers: { 'Content-Type': 'application/json', ...(getToken() ? { Authorization: 'Bearer ' + getToken() } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
+  const data = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
   if (r.status === 401 && path !== '/auth/login') {
+    // sessão encerrada (administrador, outro login, saída): a tela de login mostra o motivo
+    if (data?.codigo === 'sessao_encerrada') sessionStorage.setItem('sv_saida', data.erro);
     setToken(null);
     window.dispatchEvent(new Event('sv-logout'));
   }
-  const data = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
-  if (!r.ok) throw new Error(data?.erro || `Erro ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(data?.erro || `Erro ${r.status}`), { status: r.status, dados: data });
   return data;
 }
 

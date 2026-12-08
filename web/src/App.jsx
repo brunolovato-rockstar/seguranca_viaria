@@ -56,7 +56,13 @@ export default function App() {
   useEffect(() => {
     const out = () => setUser(null);
     window.addEventListener('sv-logout', out);
-    return () => window.removeEventListener('sv-logout', out);
+    // o administrador encerrou esta sessão: volta para o login na hora, com o motivo
+    const caiu = (e) => {
+      sessionStorage.setItem('sv_saida', `Sua sessão foi encerrada: ${e.detail?.motivo || 'o administrador encerrou'}. Entre novamente.`);
+      setToken(null); setUser(null);
+    };
+    bus.addEventListener('sessao_encerrada', caiu);
+    return () => { window.removeEventListener('sv-logout', out); bus.removeEventListener('sessao_encerrada', caiu); };
   }, []);
   useEffect(() => {
     if (!user) return;
@@ -208,7 +214,7 @@ function Shell() {
         <div className="tb-title">Segurança Viária</div>
         <span className="tb-sep" />
         <div className="tb-item"><span className="k">Câmeras</span><span className="v">{cams.online} de {cams.total} online</span>{off > 0 && <span className="tb-warn">· {off} offline</span>}</div>
-        <Presenca admin={pode('usuarios')} />
+        <Presenca admin={pode('usuarios')} podeEncerrar={pode('usuarios', 'agir')} />
         <div className="tb-spacer" />
         <div className={`tb-st hide-md ${off ? 'bad' : ''}`}><i />{off ? 'Atenção: câmera sem conexão' : 'Operação normal'}</div>
         <span className="tb-sep hide-md" />
@@ -343,7 +349,7 @@ const mbps = (b) => (b == null ? '—' : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0).r
 const haQuanto = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)} h ${m % 60} min`; };
 
 /** Selo no topo com quantos usuários estão com o sistema aberto; ao clicar, a carga do servidor e (admin) quem são. */
-function Presenca({ admin }) {
+function Presenca({ admin, podeEncerrar }) {
   const [p, setP] = useState(null);
   const [aberto, setAberto] = useState(false);
   useEffect(() => {
@@ -354,6 +360,12 @@ function Presenca({ admin }) {
     bus.addEventListener('presenca', ler);
     return () => { vivo = false; clearInterval(t); bus.removeEventListener('presenca', ler); };
   }, [aberto]);
+  const { toast, user: eu } = useApp();
+  const meu = eu?.usuario;
+  const encerrar = async (u) => {
+    if (!window.confirm(`Encerrar a sessão de ${u.nome || u.usuario}? A tela dele volta para o login.`)) return;
+    try { for (const sid of u.sids) await api(`/auth/sessoes/${sid}/encerrar`, { method: 'POST' }); toast(`Sessão de ${u.usuario} encerrada.`); } catch (e) { toast(e.message, 'bad'); }
+  };
   if (!p) return null;
   const s = p.servidor || {};
   const cor = (v, w, b) => (v == null ? '' : v >= b ? 'bad' : v >= w ? 'warn' : 'ok');
@@ -386,6 +398,7 @@ function Presenca({ admin }) {
                   <div key={u.usuario} className="pres-u">
                     <div><b>{u.nome || u.usuario}</b><small>{u.usuario}{u.perfil ? ` · ${u.perfil}` : ''} · {u.ips.join(', ')}</small></div>
                     <div className="pres-u-r"><span>{u.paginas.map((x) => TELAS[x] || x).join(', ') || '—'}</span><small>{haQuanto(u.desde)}{u.abas > 1 ? ` · ${u.abas} telas` : ''}</small></div>
+                    {podeEncerrar && u.sids?.length > 0 && u.usuario !== meu && <button className="btn sm pres-enc" title="Encerra a sessão: a tela dele volta para o login" onClick={() => encerrar(u)}><Icon n="out" />Encerrar</button>}
                   </div>
                 ))}
               </div>

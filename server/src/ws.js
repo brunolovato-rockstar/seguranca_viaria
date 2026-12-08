@@ -1,6 +1,8 @@
 // WebSocket: empurra eventos novos e status das câmeras para o front em tempo real.
 import { WebSocketServer } from 'ws';
 import { verifyToken, acessoDo } from './auth.js';
+import { config } from './config.js';
+import { tocarSessao, verificarSessao } from './services/sessoes.js';
 import { go2rtcUpgrade } from './services/videoProxy.js';
 import { entrou, saiu, pagina, perfilConexao } from './services/presenca.js';
 import { paginaMudou } from './services/triagem.js';
@@ -19,7 +21,9 @@ export function attachWs(server) {
   wss.on('connection', (socket, req) => {
     const token = new URL(req.url, 'http://x').searchParams.get('token');
     const user = verifyToken(token);
-    if (!user) { socket.close(4001, 'nao autorizado'); return; }
+    if (!user || (!user.sid && config.sessaoUnica)) { socket.close(4001, 'nao autorizado'); return; }
+    socket.sid = user.sid || null;
+    if (socket.sid) verificarSessao(socket.sid).then((v) => { if (!v.ok) { try { socket.send(JSON.stringify({ type: 'sessao_encerrada', motivo: v.motivo })); } catch { /* ok */ } socket.close(4001, 'sessao encerrada'); } }).catch(() => {});
     // usuário desativado cai; o nome do perfil vai para a lista de quem está online
     acessoDo(user.id).then((a) => { if (!a?.ativo) socket.close(4001, 'nao autorizado'); else perfilConexao(socket, a.perfil_nome); }).catch(() => {});
     socket.userId = user.id;
@@ -34,6 +38,24 @@ export function attachWs(server) {
     socket.on('close', () => { saiu(socket); paginaMudou(socket, user, null); avisarPresenca(); });
     socket.send(JSON.stringify({ type: 'hello', ts: Date.now() }));
   });
+}
+
+// tela aberta = sessão em uso: renova a cada minuto (sem isso, a sessão cairia por inatividade com a tela parada)
+setInterval(() => {
+  if (!wss) return;
+  const sids = new Set();
+  for (const c of wss.clients) if (c.readyState === 1 && c.sid) sids.add(c.sid);
+  for (const sid of sids) tocarSessao(sid, true);
+}, 60000).unref();
+
+/** Sessão encerrada pelo administrador: avisa as telas dela e fecha a conexão. */
+export function derrubarSessao(sid, motivo) {
+  if (!wss) return;
+  for (const c of wss.clients) {
+    if (c.sid !== sid) continue;
+    try { c.send(JSON.stringify({ type: 'sessao_encerrada', motivo })); } catch { /* ok */ }
+    setTimeout(() => { try { c.close(4001, 'sessao encerrada'); } catch { /* ok */ } }, 300);
+  }
 }
 
 // entrou/saiu alguém: avisa as telas para atualizar o contador (agrupado em 2 s)

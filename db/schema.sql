@@ -456,3 +456,19 @@ CREATE TABLE IF NOT EXISTS sugestoes (
   INDEX ix_sug_status (status),
   INDEX ix_sug_usuario (usuario_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Sessões de login: uma por usuário quando a sessão única está ligada (Configurações → Acesso).
+-- Viva = não encerrada, não expirada e com uso nos últimos N minutos (a tela aberta renova a cada minuto).
+CREATE TABLE IF NOT EXISTS sessoes (
+  id           CHAR(32)     NOT NULL PRIMARY KEY,
+  usuario_id   INT UNSIGNED NOT NULL,
+  criada_em    DATETIME     NOT NULL,
+  ultimo_uso   DATETIME     NOT NULL,
+  expira_em    DATETIME     NOT NULL,
+  ip           VARCHAR(64)  NULL,
+  navegador    VARCHAR(300) NULL,
+  encerrada_em DATETIME     NULL,
+  motivo       VARCHAR(160) NULL,
+  INDEX ix_sessao_usuario (usuario_id, encerrada_em),
+  CONSTRAINT fk_sessao_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

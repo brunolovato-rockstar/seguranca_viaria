@@ -1685,3 +1685,10 @@ tr.inativo td { opacity: .55; }
 .sug-acao select { height: 34px; padding: 0 8px; } .sug-acao textarea { padding: 7px 9px; resize: vertical; }
 /* com o botão Sugestões no topo, o aviso de câmera sai antes (a contagem "N offline" à esquerda continua) */
 @media (max-width: 1680px) { .top .hide-md { display: none !important; } }
+/* sessão única: login recusado, aviso de sessão encerrada, aba Sessões */
+.lg-card .err.info { background: rgba(30,139,255,.16); border-color: rgba(30,139,255,.5); color: #D6E9FF; }
+.lg-sessao { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #FFE4E5; }
+.ses-regra { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 6px; background: var(--acc-bg); color: var(--text); font-size: 13px; line-height: 1.5; }
+.ses-regra.off { background: var(--warn-bg); }
+.ses-regra svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--blue); } .ses-regra.off svg { color: var(--warn); }
+.pres-u { position: relative; } .pres-enc { margin-left: 8px; flex: none; }

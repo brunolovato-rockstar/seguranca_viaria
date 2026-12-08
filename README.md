@@ -10,8 +10,10 @@ poc_seguranca_viaria/
 │  ├─ src/dahua/      cliente HTTP com Digest, fluxo de eventos, ITSAPI (push)
 │  ├─ src/services/   conexão por câmera (reconexão) e gravação dos eventos
 │  └─ scripts/        db-init, camera-test, mock-camera
-├─ web/         React (Vite) — login, Ao Vivo, Registros, Câmeras, Diagnóstico…
-├─ docs/        PLANO.md
+├─ web/         React (Vite) — login, Ao Vivo, Registros, Triagem, Tráfego (SAT), Câmeras, Diagnóstico…
+├─ docs/        PLANO.md · TRIAGEM.md (regras de funcionamento) · dicionário da API da PRF
+├─ deploy/      linux/: instalar.sh, atualizar.sh, serviços (systemd) e INSTALAR.md
+├─ video/       go2rtc (vídeo ao vivo e clipes)
 └─ prototipo/   HTML de referência
 ```
 
@@ -100,7 +102,13 @@ cd web && npm run build
 cd ../server && npm start      # serve a API e o front em http://localhost:3001
 ```
 
-## Triagem de infrações e perfis de acesso
+## Atualizar o servidor (Linux)
+```bash
+sudo bash /opt/seguranca-viaria/deploy/linux/atualizar.sh   # baixa, instala, gera o front e roda o db:init (tabelas e colunas novas)
+```
+Instalação do zero: [`deploy/linux/INSTALAR.md`](deploy/linux/INSTALAR.md). As opções do `.env` estão comentadas em `server/.env.example`; quase todas também mudam pela tela Sistema → Configurações, sem reiniciar.
+
+## Regras de funcionamento
 
 Toda infração passa por uma mesa de triagem antes de ir para a PRF:
 
@@ -110,4 +118,41 @@ Toda infração passa por uma mesa de triagem antes de ir para a PRF:
 - descarte com motivo;
 - lotes diários por tipo de infração.
 
-O menu e a API seguem o perfil de cada usuário. As regras completas (estados, transições, lotes, prazo, perfis e onde mudar no código) estão em [docs/TRIAGEM.md](docs/TRIAGEM.md). Depois de atualizar, rode `npm run db:init`: ele cria os perfis e os motivos de descarte e manda as infrações que estavam aguardando para o passivo.
+O menu e a API seguem o perfil de cada usuário. As regras completas ficam em [docs/TRIAGEM.md](docs/TRIAGEM.md): estados, transições, lotes, prazo, perfis e onde mudar no código. Use esse arquivo para consultar como o sistema se comporta e para gerar documentação. Índice por assunto:
+
+| Assunto | Onde |
+| --- | --- |
+| Fluxo, estados e transições da triagem | TRIAGEM.md §1–3 |
+| Triagem ao vivo: distribuição, status do agente, vídeo da infração | §4 |
+| Passivo e revisão, conferência do veículo (Renavam), tela cheia | §5–5.2 |
+| Pop-up do registro: cabe na tela; **Triar agora** (T); borda âmbar quando outro usuário está com o registro | §5.3 |
+| Descarte, lotes e API da PRF (v1.3) | §6–7 |
+| Prazo de 25 dias e alertas | §8 |
+| Trilha (`evento_log`), métricas do Painel e **exportar as decisões em Excel** | §9–9.1 |
+| **Ajustar imagem** (por foto, só na tela) e **ocultar área** (motorista), com envio borrado à PRF | §10 |
+| Perfis e menu | §11 |
+| **Sugestões e melhorias** (botão no topo, gestão em Sistema) | §11.1 |
+| **Uma sessão por usuário** (login recusado, sessão parada, encerrar pelo administrador) | §11.2 |
+| Configurações (tela × `.env`) e onde está no código | §12–13 |
+| Volumetria e densidade do Tráfego (SAT) | abaixo, neste README |
+
+Depois de atualizar, rode `npm run db:init` (o `atualizar.sh` já roda). Ele cria as tabelas e colunas novas, os perfis e os motivos de descarte, e manda para o passivo as infrações que estavam aguardando.
+
+## Tráfego (SAT): volumetria e densidade
+
+Os dados vêm da câmera ITSCAM no modo SAT, sem placa. Cada veículo fica guardado por `SAT_RETENCAO_DIAS`, e as somas de 5 em 5 minutos (`sat_agregado`) ficam para sempre. Todos os números saem dessas somas, nunca da média das médias.
+
+| Indicador | Regra |
+| --- | --- |
+| Contagem classificada | Veículos por hora nas categorias do DNIT/ANTT: carro (inclui pickup, SUV e van), moto, caminhão (inclui reboque), ônibus e não classificado. **Pesados** = caminhão + ônibus. |
+| Densidade (k) | k = q ÷ v, por faixa. q é o fluxo em veíc./h e v a velocidade média em km/h; o resultado sai em veíc./km/faixa. A média do período é a média dos intervalos de 15 min com veículos; a máxima é o pior intervalo de 15 min. |
+| Nível de serviço | Pela densidade, conforme o HCM para rodovia multifaixa: A ≤ 7 · B ≤ 11 · C ≤ 16 · D ≤ 22 · E ≤ 28 · F > 28. |
+| VHP (volume da hora de pico) | Os 4 intervalos de 15 min seguidos com mais veículos. |
+| FHP (fator de hora pico) | VHP ÷ (4 × maior volume de 15 min dentro da hora de pico). 1 = fluxo uniforme. |
+| VMD (volume médio diário) | Média dos dias com 20 h ou mais de dados. Aparece no período de 7 dias. |
+| Fator K | VHP ÷ VMD. |
+
+- **Exportar Excel** (botão na seção Volumetria e densidade) gera cinco abas: Resumo; Por hora; Por hora e faixa; Por classe (as 8 classes da câmera); 15 min. A rota é `GET /api/sat/volumetria.xlsx?camera&de&ate&faixa`, com período de no máximo 93 dias.
+- As horas da volumetria são agrupadas pela hora local gravada no banco, então não dependem do fuso do MySQL.
+- Os gráficos mais antigos da tela (série de volume e velocidade) ainda usam `UNIX_TIMESTAMP`. Eles ficam certos quando o fuso do MySQL é o mesmo do Node.
+- Código: `volumetria()` e as rotas em `server/src/routes/sat.js`; tela em `web/src/pages/Trafego.jsx` (`Volumetria`, `Densidade`, `TabelaHoras`).

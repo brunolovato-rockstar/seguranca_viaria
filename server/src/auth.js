@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { config } from './config.js';
 import { q, one } from './db.js';
 import { temPermissao } from './permissoes.js';
+import { abrirSessao, encerrarSessao, ipDe, navegadorDe, sessaoEmUso, sessoesAbertas, tocarSessao, verificarSessao } from './services/sessoes.js';
 
 const MAX_FALHAS = 5;
 const BLOQUEIO_MIN = 15;
@@ -49,7 +50,16 @@ export async function requireAuth(req, res, next) {
   const user = verifyToken(token);
   if (!user) return res.status(401).json({ erro: 'Sessão expirada. Entre novamente.' });
   try {
+    // sessão do login (uma por usuário): encerrada pelo administrador, por logout ou substituída → precisa entrar de novo
+    if (user.sid) {
+      const v = await verificarSessao(user.sid);
+      if (!v.ok) return res.status(401).json({ erro: `Sua sessão foi encerrada: ${v.motivo}. Entre novamente.`, codigo: 'sessao_encerrada' });
+      tocarSessao(user.sid);
+    } else if (config.sessaoUnica) {
+      return res.status(401).json({ erro: 'Por segurança, entre novamente.', codigo: 'sessao_encerrada' }); // token de antes do controle de sessão
+    }
     req.user = await completar(user);
+    if (req.user) req.user.sid = user.sid || null;
   } catch (e) { return next(e); }
   if (!req.user) return res.status(401).json({ erro: 'Usuário inativo ou removido. Procure o administrador.' });
   next();
@@ -108,17 +118,50 @@ authRouter.post('/login', async (req, res) => {
     await logAcesso(u.id, usuario, 'falha', 'Senha incorreta', req);
     return res.status(401).json({ erro: `Usuário ou senha inválidos (${falhas}/${MAX_FALHAS}).` });
   }
+  // uma sessão por usuário: com outra em uso (tela aberta ou usada há pouco), o login é recusado
+  if (config.sessaoUnica) {
+    const s = await sessaoEmUso(u.id);
+    if (s) {
+      const nav = navegadorDe(s.navegador || '');
+      await logAcesso(u.id, usuario, 'bloqueio', `Login recusado: já conectado em ${s.ip || '?'} (${nav})`, req);
+      const libera = new Date(new Date(s.ultimo_uso).getTime() + config.sessaoInativaMin * 60000);
+      return res.status(409).json({
+        erro: `O usuário ${u.usuario} já está conectado em outro lugar (${s.ip || 'IP desconhecido'} · ${nav}). É permitida uma sessão por vez.`,
+        codigo: 'sessao_em_uso',
+        sessao: { ip: s.ip, navegador: nav, desde: s.criada_em, ultimo_uso: s.ultimo_uso, libera_em: libera, inativa_min: config.sessaoInativaMin, mesmo_ip: s.ip === ipDe(req) },
+      });
+    }
+  }
   await q('UPDATE usuarios SET tentativas_falha=0, bloqueado_ate=NULL, ultimo_acesso=NOW() WHERE id=?', [u.id]);
+  const horas = req.body?.manter ? 24 * 7 : 12;
+  const sid = await abrirSessao(u.id, req, horas);
   await logAcesso(u.id, usuario, 'sucesso', 'Login', req);
-  const payload = { id: u.id, usuario: u.usuario, nome: u.nome };
-  const token = jwt.sign(payload, config.jwtSecret, { expiresIn: req.body?.manter ? '7d' : '12h' });
+  const payload = { id: u.id, usuario: u.usuario, nome: u.nome, sid };
+  const token = jwt.sign(payload, config.jwtSecret, { expiresIn: `${horas}h` });
   cache.delete(u.id);
   res.json({ token, usuario: await completar(payload) });
 });
 
 authRouter.post('/logout', requireAuth, async (req, res) => {
+  if (req.user.sid) await encerrarSessao(req.user.sid, 'você saiu do sistema');
   await logAcesso(req.user.id, req.user.usuario, 'logout', 'Logout', req);
   res.json({ ok: true });
+});
+
+// ---------- sessões abertas (administrador / quem cuida dos usuários) ----------
+authRouter.get('/sessoes', requireAuth, exige('usuarios'), async (req, res, next) => {
+  try { res.json({ sessao_unica: config.sessaoUnica, inativa_min: config.sessaoInativaMin, sessoes: await sessoesAbertas() }); } catch (e) { next(e); }
+});
+authRouter.post('/sessoes/:id([0-9a-f]{32})/encerrar', requireAuth, exige('usuarios', 'agir'), async (req, res, next) => {
+  try {
+    const s = await one('SELECT s.id, s.usuario_id, u.usuario FROM sessoes s JOIN usuarios u ON u.id=s.usuario_id WHERE s.id=? AND s.encerrada_em IS NULL', [req.params.id]);
+    if (!s) return res.status(404).json({ erro: 'Sessão já encerrada.' });
+    const motivo = `o administrador (${req.user.usuario}) encerrou`;
+    await encerrarSessao(s.id, motivo);
+    (await import('./ws.js')).derrubarSessao(s.id, motivo); // a tela aberta volta para o login na hora
+    await logAcesso(s.usuario_id, s.usuario, 'logout', `Sessão encerrada por ${req.user.usuario}`, req);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
 });
 
 authRouter.get('/me', requireAuth, (req, res) => res.json({ usuario: req.user }));

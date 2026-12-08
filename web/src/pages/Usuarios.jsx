@@ -13,9 +13,10 @@ export default function Usuarios() {
         <div className="segtabs">
           <button className={tab === 'usuarios' ? 'on' : ''} onClick={() => setTab('usuarios')}><Icon n="users" />Usuários</button>
           <button className={tab === 'perfis' ? 'on' : ''} onClick={() => setTab('perfis')}><Icon n="lock" />Perfis e menu</button>
+          <button className={tab === 'sessoes' ? 'on' : ''} onClick={() => setTab('sessoes')}><Icon n="live" />Sessões</button>
         </div>
       </Head>
-      {tab === 'usuarios' ? <ListaUsuarios /> : <Perfis />}
+      {tab === 'usuarios' ? <ListaUsuarios /> : tab === 'perfis' ? <Perfis /> : <Sessoes />}
     </>
   );
 }
@@ -184,6 +185,49 @@ function Perfis() {
           </div></div>
         </div>
       )}
+    </>
+  );
+}
+
+/** Sessões abertas: quem está logado, de onde, e o botão para encerrar (uma sessão por usuário). */
+function Sessoes() {
+  const { toast, pode, user } = useApp();
+  const agir = pode('usuarios', 'agir');
+  const [d, setD] = useState(null);
+  const ler = () => api('/auth/sessoes').then(setD).catch((e) => toast(e.message, 'bad'));
+  useEffect(() => { ler(); const t = setInterval(ler, 20000); return () => clearInterval(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const encerrar = async (s) => {
+    if (!window.confirm(`Encerrar a sessão de ${s.nome || s.usuario}? A tela dele volta para o login.`)) return;
+    try { await api(`/auth/sessoes/${s.id}/encerrar`, { method: 'POST' }); toast(`Sessão de ${s.usuario} encerrada.`); ler(); } catch (e) { toast(e.message, 'bad'); }
+  };
+  if (!d) return <div className="panel empty">Carregando…</div>;
+  const hm = (t) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return (
+    <>
+      <div className={`ses-regra ${d.sessao_unica ? '' : 'off'}`}>
+        <Icon n={d.sessao_unica ? 'lock' : 'info'} />
+        {d.sessao_unica
+          ? <span><b>Uma sessão por usuário (ligado).</b> Com uma sessão em uso, um novo login do mesmo usuário é recusado. A sessão fica em uso enquanto a tela está aberta e até {d.inativa_min} min depois do último uso. Encerrar aqui libera o login na hora.</span>
+          : <span><b>Uma sessão por usuário está desligada.</b> O mesmo usuário pode entrar em vários lugares. Ligue em Configurações → Acesso e sessões.</span>}
+      </div>
+      <div className="panel tablewrap">
+        <table>
+          <thead><tr><th>Usuário</th><th>Onde</th><th>Entrou</th><th>Último uso</th><th>Situação</th><th /></tr></thead>
+          <tbody>
+            {!d.sessoes.length && <tr><td colSpan={6} className="muted">Nenhuma sessão aberta.</td></tr>}
+            {d.sessoes.map((s) => (
+              <tr key={s.id}>
+                <td><b>{s.nome}</b> <span className="muted mono">{s.usuario}</span>{s.usuario === user.usuario && <span className="badge st-acc" style={{ marginLeft: 6 }}>você</span>}</td>
+                <td>{s.ip || '—'} <span className="muted">· {s.navegador}</span></td>
+                <td>{fmtDT(s.criada_em)}</td>
+                <td>{fmtDT(s.ultimo_uso)}</td>
+                <td>{s.em_uso ? <span className="badge st-ok">Em uso</span> : <span className="badge st-mute" title="Sem uso: um novo login deste usuário é aceito e encerra esta sessão">Parada · libera às {hm(new Date(new Date(s.ultimo_uso).getTime() + d.inativa_min * 60000))}</span>}</td>
+                <td style={{ textAlign: 'right' }}>{agir && s.usuario !== user.usuario && <button className="btn sm" onClick={() => encerrar(s)}><Icon n="out" />Encerrar</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }

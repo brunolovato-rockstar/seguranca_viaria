@@ -33,6 +33,11 @@ export const DEFS = [
   { grupo: 'uso', chave: 'redeLimiteMbps', tipo: 'int', min: 0, max: 100000, unidade: 'Mbps', nome: 'Velocidade de saída do link do servidor',
     desc: 'Usada para mostrar o % de uso da rede no topo. 0 = não mostrar.' },
 
+  { grupo: 'acesso', chave: 'sessaoUnica', tipo: 'bool', nome: 'Uma sessão por usuário',
+    desc: 'Ligado, o mesmo usuário não entra em dois lugares ao mesmo tempo: o segundo login é recusado enquanto a primeira sessão estiver em uso. O administrador pode encerrar a sessão pelo selo "online" do topo ou pela tela Usuários e perfis.' },
+  { grupo: 'acesso', chave: 'sessaoInativaMin', tipo: 'int', min: 2, max: 240, unidade: 'min', nome: 'Sessão sem uso libera um novo login depois de',
+    desc: 'Se a outra janela foi fechada sem sair (ou o computador desligou), depois desse tempo sem uso o usuário pode entrar de novo, e a sessão antiga é encerrada. Com a tela aberta, a sessão continua em uso.', depende: 'sessaoUnica' },
+
   { grupo: 'triagem', chave: 'triagemAtiva', tipo: 'bool', nome: 'Triagem de infrações',
     desc: 'Ligada, toda infração passa pela mesa de triagem (fila, agentes, revisão e lotes) antes da PRF. Desligada, valida-se direto na tela Registros e o registro vai na hora para a API.',
     aplicar: async () => (await import('./triagem.js')).regrasMudaram() },
@@ -48,7 +53,7 @@ export const DEFS = [
   { grupo: 'triagem', chave: 'triagemLoteHora', tipo: 'int', min: 0, max: 23, unidade: 'h', nome: 'Hora da rotina da noite (fecha os lotes do dia)',
     desc: 'Nesta hora os lotes abertos fecham e ficam liberados para a PRF. O que for aprovado depois entra no lote do dia seguinte.', depende: 'triagemAtiva' },
 ];
-export const GRUPOS = { video: 'Vídeo', registros: 'Registros e dados', uso: 'Uso do sistema', triagem: 'Triagem de infrações' };
+export const GRUPOS = { video: 'Vídeo', registros: 'Registros e dados', uso: 'Uso do sistema', acesso: 'Acesso e sessões', triagem: 'Triagem de infrações' };
 
 const def = (k) => DEFS.find((d) => d.chave === k);
 const ler = (d) => (d.get ? d.get() : config[d.chave]);

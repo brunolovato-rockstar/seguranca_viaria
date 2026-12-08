@@ -35,6 +35,9 @@ export const config = {
   clipesRetencaoDias: Math.max(1, Number(process.env.CLIPES_RETENCAO_DIAS || 15)),
   go2rtcRtsp: process.env.GO2RTC_RTSP || 'rtsp://127.0.0.1:8554',
   // Selo "online" do topo: aviso de servidor carregado e velocidade do link (0 = não mostrar o % de rede)
+  // uma sessão por usuário: novo login é recusado enquanto a outra estiver em uso (Configurações → Acesso)
+  sessaoUnica: process.env.SESSAO_UNICA !== '0',
+  sessaoInativaMin: Math.min(240, Math.max(2, Number(process.env.SESSAO_INATIVA_MIN || 5))),
   presencaAlertaUsuarios: Math.max(1, Number(process.env.PRESENCA_ALERTA_USUARIOS || 15)),
   redeLimiteMbps: Math.max(0, Number(process.env.REDE_LIMITE_MBPS || 0)),
   mapboxToken: process.env.MAPBOX_TOKEN || '',

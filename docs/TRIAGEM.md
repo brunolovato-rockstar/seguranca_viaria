@@ -342,9 +342,9 @@ Na tela do registro (ao vivo, passivo, revisão e Registros) a barra sobre a fot
 
 - Atalhos: Normal, Noite, Contraluz, Realçar.
 - Controles: brilho, contraste e cor (30–300 %), mais nitidez, que realça bordas e placa.
-- Na tela cheia da triagem abre como painel à esquerda, na faixa preta que sobra ao lado da foto (a foto é limitada pela altura, então não encolhe). No registro comum (Registros) vira uma faixa logo abaixo da barra. Nunca fica por cima da foto.
+- Abre como painel à esquerda, na faixa preta que sobra ao lado da foto. Isso vale na tela cheia da triagem e no pop-up do registro. A foto é limitada pela altura, então não encolhe. O painel nunca fica por cima da foto.
 - **Um ajuste por foto.** Com duas fotos (foto do evento e complementar, ou entrada A e saída B da velocidade média), o painel tem a escolha **Foto**. Também dá para clicar na foto que vai ser ajustada, que ganha contorno azul. Uma pode ter sido tirada de dia e a outra de noite. O botão **Usar também em …** copia o ajuste para a outra foto. O vídeo usa o ajuste da foto do evento.
-- Vale só na tela de quem ajustou, como filtro do navegador. Fica guardado no navegador (`sv_img_ajuste`) para os próximos registros. Também vale para o vídeo e para a tela cheia.
+- Vale só na tela de quem ajustou, como filtro do navegador. Fica guardado no navegador (`sv_img_ajustes`, um por posição de foto) para os próximos registros. O ajuste salvo no formato antigo (`sv_img_ajuste`) vale para as duas. Também vale para o vídeo e para a tela cheia.
 - Não altera a foto original nem a que vai para a PRF.
 
 **Ocultar área** (tecla `O`) borra o motorista ou o passageiro.
@@ -429,9 +429,29 @@ Canal para quem usa o sistema mandar melhorias, problemas e dúvidas à equipe.
   - rotas em `server/src/routes/sugestoes.js` (`GET /api/sugestoes/resumo`, `POST /api/sugestoes`, `GET /minhas`, `GET /`, `PATCH /:id`, `GET /exportar.xlsx`);
   - telas em `web/src/components/Sugestoes.jsx` e `web/src/pages/Sugestoes.jsx`.
 
+### 11.2 Uma sessão por usuário
+
+O mesmo usuário não fica logado em dois lugares ao mesmo tempo. A regra é ligada por padrão e muda em Configurações → Acesso e sessões, ou no `.env` com `SESSAO_UNICA=0`.
+
+- **Login:** cria uma sessão (tabela `sessoes`) e o id vai no token (`sid`).
+- **Em uso:** a sessão está em uso se não foi encerrada, não expirou (12 h, ou 7 dias com "Manter conectado") e teve uso nos últimos **N minutos**.
+  - N é `sessaoInativaMin`, padrão 5 e `SESSAO_INATIVA_MIN` no `.env`.
+  - Cada requisição renova o uso, e a tela aberta (WebSocket) renova a cada minuto, mesmo parada.
+- **Segundo login:** com outra sessão em uso, o login é recusado (409, `codigo: sessao_em_uso`).
+  - A tela de login mostra onde a pessoa está conectada (IP e navegador), desde quando e a que horas o login fica liberado.
+  - O Log de acesso registra "Login recusado: já conectado em …".
+  - A senha é conferida antes: com senha errada, não aparece nada sobre a outra sessão.
+- **Janela fechada sem sair:** depois de N minutos sem uso, um novo login é aceito. A sessão antiga é encerrada e quem ainda estiver com ela volta para o login com o motivo.
+- **Sair (logout):** encerra a sessão na hora.
+- **Administrador:** encerra uma sessão por Usuários e perfis → **Sessões** ou pelo selo "online" do topo, botão **Encerrar**. É preciso ter Usuários · agir.
+  - A tela da pessoa volta para o login na hora, pelo WebSocket, com o aviso "Sua sessão foi encerrada: o administrador (…) encerrou".
+  - Quem tem Usuários · ver vê a lista de sessões.
+- **Ao atualizar o servidor:** tokens emitidos antes deste controle não têm `sid`. Com a regra ligada, todo mundo precisa entrar de novo uma vez.
+- **Código:** `server/src/services/sessoes.js`, `requireAuth` e login em `server/src/auth.js`, renovação e derrubada em `server/src/ws.js`. Rotas `GET /api/auth/sessoes` e `POST /api/auth/sessoes/:id/encerrar`.
+
 ## 12. Configurações
 
-Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Sistema → Configurações. O padrão vem do `server/.env`.
+Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Sistema → Configurações (as de sessão ficam no grupo **Acesso e sessões**). O padrão vem do `server/.env`.
 
 | Chave (tela) | `.env` | Padrão | Efeito |
 | --- | --- | --- | --- |
@@ -440,6 +460,8 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | `triagemPrazoDias` | `TRIAGEM_PRAZO_DIAS` | 25 | Prazo da infração até a notificação |
 | `triagemAlerta1Dias` / `2` / `3` | `TRIAGEM_ALERTA1_DIAS` … | 15 / 20 / 23 | 0 = sem o alerta |
 | `triagemLoteHora` | `TRIAGEM_LOTE_HORA` | 23 | Hora da rotina da noite; 0 = meia-noite |
+| `sessaoUnica` | `SESSAO_UNICA=0` desliga | ligada | Uma sessão por usuário (seção 11.2) |
+| `sessaoInativaMin` | `SESSAO_INATIVA_MIN` | 5 | Minutos sem uso para liberar um novo login |
 | `triagemTarjaPrf` | `TRIAGEM_TARJA_PRF=0` desliga | ligada | Envia à PRF as fotos com as áreas ocultadas (seção 10) |
 
 ## 13. Onde está no código
@@ -457,10 +479,15 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | Pop-up da triagem no Vídeo Ao Vivo | `web/src/pages/AoVivo.jsx` + `useAgenteAoVivo()` em `components/Triagem.jsx` |
 | Clipe e "Sem clipe de vídeo" | `server/src/services/clipes.js` (`semVideo()`) |
 | API da PRF (lotes, `revisado_por`) | `server/src/routes/prf.js` |
-| Banco: tabelas e migração | `db/schema.sql`, `server/scripts/db-init.js` |
+| Banco: tabelas e migração | `db/schema.sql` (inclui `sugestoes` e `sessoes`), `server/scripts/db-init.js` |
 | Telas | `web/src/pages/TriagemAoVivo.jsx`, `TriagemFila.jsx` (Passivo e Revisão), `TriagemPainel.jsx`, `TriagemLotes.jsx`, `TriagemRegras.jsx`, `Usuarios.jsx` |
 | Peças comuns (barra, prazo, descarte, botões) | `web/src/components/Triagem.jsx` |
 | Menu por perfil | `web/src/App.jsx` (`MENU`, `menuVisivel`) |
+| Pop-up do registro (layout, Triar agora, borda âmbar) | `web/src/components/EventModal.jsx` (`FaixaTriagem`, `triarEm`, `comOutro`); `?triar=<id>` em `pages/TriagemFila.jsx` |
+| Ajustar imagem e áreas ocultadas | `EventModal.jsx` (`FerramentasImagem`, `lerAjustes`), `components/ImageZoom.jsx` (`Tarjas`, `useDesenho`), `server/src/services/tarjas.js` |
+| Sugestões e melhorias | `server/src/routes/sugestoes.js`, `web/src/components/Sugestoes.jsx`, `web/src/pages/Sugestoes.jsx` |
+| Uma sessão por usuário | `server/src/services/sessoes.js`, `server/src/auth.js` (login, `requireAuth`, `/auth/sessoes`), `server/src/ws.js` (renovação e `derrubarSessao`), aba Sessões em `pages/Usuarios.jsx` |
+| Planilhas Excel (sem dependência) | `server/src/services/xlsx.js` (`planilha({ abas })`) |
 
 ### Rotas internas (`/api/triagem`, com login)
 

@@ -10,7 +10,7 @@ const conexoes = new Map(); // socket → { id, usuario, nome, perfil, ip, desde
 
 export function entrou(socket, user, req) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim().replace(/^::ffff:/, '');
-  conexoes.set(socket, { id: user.id, usuario: user.usuario, nome: user.nome, perfil: user.perfil, ip, desde: Date.now(), pagina: null, ultimo: Date.now() });
+  conexoes.set(socket, { id: user.id, usuario: user.usuario, nome: user.nome, perfil: user.perfil, ip, sid: user.sid || null, desde: Date.now(), pagina: null, ultimo: Date.now() });
 }
 export function saiu(socket) { conexoes.delete(socket); }
 export function perfilConexao(socket, perfil) { const c = conexoes.get(socket); if (c) c.perfil = perfil; }
@@ -92,7 +92,8 @@ export async function resumo(user) {
   const lista = [...conexoes.values()];
   const porUsuario = new Map();
   for (const c of lista) {
-    const u = porUsuario.get(c.usuario) || { usuario: c.usuario, nome: c.nome, perfil: c.perfil, ips: new Set(), abas: 0, desde: c.desde, paginas: new Set() };
+    const u = porUsuario.get(c.usuario) || { usuario: c.usuario, nome: c.nome, perfil: c.perfil, ips: new Set(), abas: 0, desde: c.desde, paginas: new Set(), sids: new Set() };
+    if (c.sid) u.sids.add(c.sid);
     u.abas += 1; u.ips.add(c.ip); u.desde = Math.min(u.desde, c.desde); if (c.pagina) u.paginas.add(c.pagina);
     porUsuario.set(c.usuario, u);
   }
@@ -118,7 +119,7 @@ export async function resumo(user) {
     nivel, motivos, alerta_usuarios: config.presencaAlertaUsuarios,
     // a lista com nomes e IPs só para administrador
     lista: user?.admin || user?.permissoes?.usuarios
-      ? [...porUsuario.values()].sort((a, b) => a.desde - b.desde).map((u) => ({ ...u, ips: [...u.ips], paginas: [...u.paginas] }))
+      ? [...porUsuario.values()].sort((a, b) => a.desde - b.desde).map((u) => ({ ...u, ips: [...u.ips], paginas: [...u.paginas], sids: [...u.sids] }))
       : undefined,
   };
 }
