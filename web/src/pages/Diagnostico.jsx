@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { bus, useApp } from '../App.jsx';
 import { Head, Icon, ago, copiarTexto, fmtDT } from '../ui.jsx';
 import { getToken } from '../api.js';
+import DiagClipes from '../components/DiagClipes.jsx';
 
 function Integracao() {
   const [d, setD] = useState({ rows: [], codigos: [] });
@@ -234,10 +235,11 @@ export default function Diagnostico() {
       <Head crumb="Sistema" title="Diagnóstico">
         <div className="segtabs">
           {admin && <button className={tab === 'sistema' ? 'on' : ''} onClick={() => setTab('sistema')}>Sistema e log</button>}
+          {admin && <button className={tab === 'clipes' ? 'on' : ''} onClick={() => setTab('clipes')}>Vídeo das infrações</button>}
           <button className={tab === 'integracao' ? 'on' : ''} onClick={() => setTab('integracao')}>Eventos da câmera</button>
         </div>
       </Head>
-      {tab === 'sistema' && admin ? <Sistema /> : <Integracao />}
+      {tab === 'sistema' && admin ? <Sistema /> : tab === 'clipes' && admin ? <DiagClipes /> : <Integracao />}
     </>
   );
 }

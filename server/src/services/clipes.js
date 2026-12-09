@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { config } from '../config.js';
 import { q, one } from '../db.js';
-import { registerStream } from './go2rtc.js';
+import { registerStream, listStreams } from './go2rtc.js';
 import { decrypt } from '../crypto.js';
 
 // lidos a cada uso: podem mudar pela tela Configurações sem reiniciar
@@ -266,6 +266,9 @@ export async function agendarClipe(ev) {
   const agora = Date.now();
   const pre = PRE(), pos = POS();
   const aj = Number((await one('SELECT clipe_ajuste_s FROM cameras WHERE id=?', [ev.camera_id]).catch(() => null))?.clipe_ajuste_s || 0);
+  // folga para procurar a foto: larga até aprender o atraso da câmera, curta depois
+  // (declarada antes de "janela": usada ali; declarar depois quebrava todo clipe com erro de inicialização)
+  const FOLGA = aj ? 3 : 8;
   let t = new Date(ev.ocorrido_em).getTime();
   let ref = 'câmera';
   // O evento pode chegar bem depois da infração (fila/reenvio da câmera, túnel): enquanto o buffer ainda tiver
@@ -278,8 +281,6 @@ export async function agendarClipe(ev) {
   } else if (agora - t > 10000) ref = `câmera (o evento chegou ${Math.round((agora - t) / 1000)} s depois)`;
   const tS = t / 1000;
   const centro = tS + aj;                // onde o vídeo daquele instante deve estar no buffer (horário do servidor)
-  // folga para procurar a foto: larga até aprender o atraso da câmera, curta depois
-  const FOLGA = aj ? 3 : 8;
   const de = centro - pre - FOLGA, ate = centro + pos + FOLGA;
   let tentativas = 0;
   // se em 3 min nada foi registrado (algo travou no meio), o registro fica sabendo em vez de "gerando" para sempre
@@ -412,4 +413,127 @@ export async function iniciarClipes() {
   setInterval(() => limparClipes().catch(() => {}), 6 * 3600 * 1000).unref();
   // ao sair, encerra os ffmpeg do buffer (no Linux o systemd já derruba o grupo todo; aqui é para o modo dev)
   process.on('exit', () => { for (const a of aneis.values()) { a.parar = true; a.proc?.kill('SIGTERM'); } });
+}
+
+
+// ---------------------------------------------------------------- diagnóstico (Sistema → Diagnóstico → Vídeo das infrações)
+/** Codec, tamanho e quadros por segundo de um pedaço do buffer (ffprobe). */
+function sonda(arq) {
+  return new Promise((ok) => {
+    const p = spawn(ffprobePath(), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,avg_frame_rate,r_frame_rate',
+      '-show_entries', 'format=duration', '-of', 'json', arq], { stdio: ['ignore', 'pipe', 'ignore'] });
+    limite(p, 8000, 'ffprobe (diagnóstico)');
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('error', () => ok(null));
+    p.on('exit', () => {
+      try {
+        const j = JSON.parse(out); const v = j.streams?.[0] || {};
+        const fr = (x) => { const [a, b] = String(x || '').split('/').map(Number); return a && b ? Math.round((a / b) * 10) / 10 : null; };
+        ok({ codec: v.codec_name || null, largura: v.width || null, altura: v.height || null, fps: fr(v.avg_frame_rate) || fr(v.r_frame_rate), duracao_s: j.format?.duration ? Math.round(Number(j.format.duration) * 10) / 10 : null });
+      } catch { ok(null); }
+    });
+  });
+}
+/** Soma os bytes recebidos pelo go2rtc da câmera (o formato do JSON muda entre versões: procura bytes_recv). */
+function bytesRecebidos(st) {
+  let total = 0, achou = false;
+  const andar = (o) => {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { o.forEach(andar); return; }
+    for (const [k, v] of Object.entries(o)) {
+      if (k === 'bytes_recv' && typeof v === 'number') { total += v; achou = true; } else if (typeof v === 'object') andar(v);
+    }
+  };
+  andar(st?.producers);
+  return achou ? total : null;
+}
+const ACOES = "('Clipe de vídeo gravado','Sem clipe de vídeo')";
+
+export async function diagnosticoClipes() {
+  const geral = { ativo: !!config.clipesAtivo, ciclo: rodandoCiclo, ffmpeg: await ffmpegOk(), ffmpeg_path: config.ffmpegPath,
+    pre_s: PRE(), pos_s: POS(), buffer_s: BUFFER(), retencao_dias: config.clipesRetencaoDias, go2rtc_url: config.go2rtcUrl, espaco_ok: espacoOk() };
+  let streams = null;
+  try { streams = await listStreams(); geral.go2rtc_ok = true; } catch (e) { geral.go2rtc_ok = false; geral.go2rtc_erro = e.message; }
+  const agora = Date.now() / 1000;
+  const cams = await q('SELECT id, codigo, nome, ativo, rtsp_url, clipe_ajuste_s FROM cameras ORDER BY codigo');
+  const cameras = [];
+  for (const c of cams) {
+    const a = aneis.get(c.id);
+    const lista = a ? pedacos(a.dir, a.ms) : [];
+    const completos = lista.filter((s) => s.fim != null);
+    const ult = lista[lista.length - 1];
+    const ultC = completos[completos.length - 1];
+    const durs = completos.slice(-10).map((s) => s.fim - s.ini);
+    const st = streams?.[c.codigo];
+    let bytesUlt = null;
+    try { if (ultC) bytesUlt = fs.statSync(ultC.arq).size; } catch { /* podado */ }
+    cameras.push({
+      id: c.id, codigo: c.codigo, nome: c.nome, ativo: !!c.ativo,
+      rtsp: c.rtsp_url ? c.rtsp_url.replace(/\/\/[^@/]*@/, '//***@') : null,
+      atraso_s: c.clipe_ajuste_s == null ? null : Number(c.clipe_ajuste_s),
+      buffer: a ? {
+        rodando: !!a.proc, erro: a.erro || null, falhas: a.falhas || 0, desde: a.desde ? new Date(a.desde) : null,
+        pedacos: lista.length, buffer_s: lista.length ? Math.round(agora - lista[0].ini) : 0,
+        ultimo_ha_s: ult ? Math.round(agora - ult.ini) : null,
+        pedaco_medio_s: durs.length ? Math.round((durs.reduce((x, y) => x + y, 0) / durs.length) * 10) / 10 : null,
+        ultimo_kb: bytesUlt == null ? null : Math.round(bytesUlt / 1024),
+      } : null,
+      go2rtc: st ? { bytes_recv: bytesRecebidos(st), produtores: (st.producers || []).length, consumidores: (st.consumers || []).length } : null,
+      video: ultC ? await sonda(ultC.arq) : null,
+    });
+  }
+  const ultimos = await q(`SELECT l.evento_id, l.criado_em, l.acao, l.detalhe, e.ocorrido_em, e.chave, an.nome analitico, c.codigo camera
+      FROM evento_log l JOIN eventos e ON e.id=l.evento_id LEFT JOIN analiticos an ON an.chave=e.chave LEFT JOIN cameras c ON c.id=e.camera_id
+      WHERE l.acao IN ${ACOES} ORDER BY l.id DESC LIMIT 30`);
+  // infrações de câmera com vídeo que nunca tiveram resposta (nem clipe nem "sem clipe"): o agendamento falhou calado
+  const semResposta = await q(`SELECT e.id evento_id, e.ocorrido_em, e.recebido_em, an.nome analitico, c.codigo camera
+      FROM eventos e JOIN analiticos an ON an.chave=e.chave AND an.infracao=1 JOIN cameras c ON c.id=e.camera_id AND c.rtsp_url IS NOT NULL AND c.rtsp_url<>''
+      WHERE e.recebido_em > NOW() - INTERVAL 24 HOUR AND e.recebido_em < NOW() - INTERVAL 4 MINUTE AND e.clipe IS NULL
+        AND NOT EXISTS (SELECT 1 FROM evento_log l WHERE l.evento_id=e.id AND l.acao IN ${ACOES})
+      ORDER BY e.id DESC LIMIT 20`);
+  const [res] = await q(`SELECT SUM(l.acao='Clipe de vídeo gravado') gravados, SUM(l.acao='Sem clipe de vídeo') sem_clipe
+      FROM evento_log l WHERE l.acao IN ${ACOES} AND l.criado_em > NOW() - INTERVAL 24 HOUR`);
+  const motivos = await q(`SELECT l.detalhe motivo, COUNT(*) n FROM evento_log l WHERE l.acao='Sem clipe de vídeo' AND l.criado_em > NOW() - INTERVAL 24 HOUR
+      GROUP BY l.detalhe ORDER BY n DESC LIMIT 8`);
+  return { geral, cameras, ultimos, sem_resposta: semResposta,
+    resumo: { gravados: Number(res?.gravados || 0), sem_clipe: Number(res?.sem_clipe || 0), sem_resposta: semResposta.length, motivos: motivos.map((m) => ({ ...m, n: Number(m.n) })) } };
+}
+
+/** Junta os últimos segundos do buffer num MP4 de teste: mostra se o vídeo está chegando e tocando. */
+export async function clipeTeste(cameraId, segundos = 10) {
+  const a = aneis.get(Number(cameraId));
+  if (!a) throw Object.assign(new Error('O buffer desta câmera não está ligado (veja se os clipes estão ligados e se a câmera tem URL RTSP).'), { status: 409 });
+  const completos = pedacos(a.dir, a.ms).filter((s) => s.fim != null);
+  if (!completos.length) throw Object.assign(new Error('O buffer está ligado mas ainda não tem nenhum pedaço de vídeo completo: o vídeo não está chegando do go2rtc.'), { status: 409 });
+  const usar = [];
+  let tot = 0;
+  for (let i = completos.length - 1; i >= 0 && tot < segundos; i--) { usar.unshift(completos[i]); tot += completos[i].fim - completos[i].ini; }
+  const dir = path.join(config.storageDir, 'clipes', 'teste');
+  fs.mkdirSync(dir, { recursive: true });
+  // guarda só os 5 testes mais novos
+  try {
+    const velhos = fs.readdirSync(dir).filter((n) => n.endsWith('.mp4')).sort().reverse().slice(4);
+    for (const n of velhos) fs.rmSync(path.join(dir, n), { force: true });
+  } catch { /* pasta nova */ }
+  const nome = `${a.cam.codigo.replace(/[^\w-]/g, '_')}_${Date.now()}.mp4`;
+  const abs = path.join(dir, nome);
+  const t0 = Date.now();
+  await juntar(usar, abs);
+  return { url: `/media/clipes/teste/${nome}`, pedacos: usar.length, segundos: Math.round(tot * 10) / 10, kb: Math.round(fs.statSync(abs).size / 1024),
+    ms: Date.now() - t0, video: await sonda(abs), de: new Date(usar[0].ini * 1000), ate: new Date((usar[usar.length - 1].fim) * 1000) };
+}
+
+/** Para e liga de novo o buffer de uma câmera (e refaz o stream no go2rtc com a URL RTSP atual). */
+export async function reiniciarBuffer(cameraId) {
+  const id = Number(cameraId);
+  pararAnel(id);
+  const c = await one("SELECT id, codigo, usuario, senha_enc, rtsp_url FROM cameras WHERE id=? AND ativo=1 AND rtsp_url IS NOT NULL AND rtsp_url <> ''", [id]);
+  if (!c) throw Object.assign(new Error('Câmera inativa ou sem URL RTSP.'), { status: 409 });
+  if (!config.clipesAtivo) throw Object.assign(new Error('Os clipes estão desligados em Sistema → Configurações.'), { status: 409 });
+  const cam = { ...c, senha: c.senha_enc ? safe(() => decrypt(c.senha_enc)) : '' };
+  await registerStream(cam, { replace: true });
+  iniciarAnel(cam);
+  console.log(`[${c.codigo}] buffer de clipes reiniciado pelo Diagnóstico`);
+  return { ok: true };
 }

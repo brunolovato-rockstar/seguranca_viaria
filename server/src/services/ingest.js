@@ -93,7 +93,7 @@ export async function ingest({ camera, origem, ev, imagens = [], raw = '' }) {
     id, 'sistema', 'Detecção recebida', `${camera?.codigo || 'sem câmera'} · ${an?.nome || chave}${ev.placa ? ' · OCR ' + ev.placa : ' · placa não lida'}`,
   ]);
   registrarPassagem({ camera, ev, imagens, eventoId: id });
-  if (an?.infracao && camera?.id) import('./clipes.js').then((m) => m.agendarClipe({ id, camera_id: camera.id, ocorrido_em: ev.ocorrido_em })).catch(() => {});
+  if (an?.infracao && camera?.id) import('./clipes.js').then((m) => m.agendarClipe({ id, camera_id: camera.id, ocorrido_em: ev.ocorrido_em })).catch((e) => console.warn(`[clipe #${id}] não agendado: ${e.message}`));
   if (an?.infracao) await entrouNaTriagem(id); // fila ao vivo ou passivo (docs/TRIAGEM.md)
   const full = await getEvento(id);
   broadcast('evento', { evento: full });
@@ -131,7 +131,7 @@ async function pesadoNaEsquerda({ camera, ev, imagens, origem }) {
   if (imagens.length) await saveImages(id, ev.ocorrido_em, imagens);
   await q('INSERT INTO evento_log (evento_id, usuario_txt, acao, detalhe) VALUES (?,?,?,?)', [id, 'sistema', 'Detecção recebida',
     `${camera.codigo} · ${tipo} na faixa ${ev.faixa} de ${faixas} (mais à esquerda)${ev.placa ? ' · OCR ' + ev.placa : ' · placa não lida'} · regra do servidor sobre a leitura de placa`]);
-  import('./clipes.js').then((m) => m.agendarClipe({ id, camera_id: camera.id, ocorrido_em: ev.ocorrido_em })).catch(() => {});
+  import('./clipes.js').then((m) => m.agendarClipe({ id, camera_id: camera.id, ocorrido_em: ev.ocorrido_em })).catch((e) => console.warn(`[clipe #${id}] não agendado: ${e.message}`));
   await entrouNaTriagem(id);
   broadcast('evento', { evento: await getEvento(id) });
 }

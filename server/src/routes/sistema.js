@@ -12,6 +12,7 @@ import { getStatus, reconectar, getCaptura } from '../services/cameraManager.js'
 import { config } from '../config.js';
 import { serieTelemetria } from '../services/telemetria.js';
 import { GRUPOS, listarConfiguracoes, alterarConfiguracao, restaurarConfiguracao } from '../services/configuracoes.js';
+import { diagnosticoClipes, clipeTeste, reiniciarBuffer } from '../services/clipes.js';
 
 export const sistemaRouter = express.Router();
 // Permissões por tela (docs/TRIAGEM.md, "Perfis e menu"): Diagnóstico "agir", Telemetria, Configurações
@@ -103,6 +104,14 @@ sistemaRouter.delete('/configuracoes/:chave', cfg, resp(async (req, res) => {
   await restaurarConfiguracao(req.params.chave, req.user);
   res.json({ grupos: GRUPOS, itens: await listarConfiguracoes() });
 }));
+
+// ---------- vídeo das infrações (clipes): situação do buffer por câmera, teste e reinício ----------
+const erroJson = (res, e) => res.status(e.status || 500).json({ erro: e.message });
+sistemaRouter.get('/clipes', diag, async (req, res) => { try { res.json(await diagnosticoClipes()); } catch (e) { erroJson(res, e); } });
+sistemaRouter.post('/clipes/:id(\\d+)/teste', diag, async (req, res) => { try { res.json(await clipeTeste(req.params.id, 10)); } catch (e) { erroJson(res, e); } });
+sistemaRouter.post('/clipes/:id(\\d+)/reiniciar', diag, async (req, res) => {
+  try { console.warn(`[clipes] ${req.user.usuario} reiniciou o buffer da câmera #${req.params.id}`); res.json(await reiniciarBuffer(req.params.id)); } catch (e) { erroJson(res, e); }
+});
 
 sistemaRouter.get('/logs', diag, (req, res) => {
   res.json(lerLogs({ desde: Number(req.query.desde) || 0, limite: Math.min(Number(req.query.limite) || 500, 3000), nivel: req.query.nivel || '' }));
