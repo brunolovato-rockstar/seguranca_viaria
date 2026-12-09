@@ -1,11 +1,12 @@
 // Cria os usuários da PRF (lista enviada pelo Deleon em 08/12/2026) com o perfil Agente.
-// Uso (no servidor, na pasta server):
-//   node scripts/usuarios-prf.js --senha <senha inicial>            cria quem ainda não existe
+// Uso (no servidor, na pasta /opt/seguranca-viaria/server, como o usuário do serviço):
+//   sudo -u svapp node scripts/usuarios-prf.js --senha <senha inicial>   cria quem ainda não existe
 //   node scripts/usuarios-prf.js --senha <senha> --resetar-senha    também volta a senha de quem já existe
 //   node scripts/usuarios-prf.js --senha <senha> --perfil "Supervisor de triagem"
 // Login = parte do e-mail antes do @ (ex.: danilo.carvalho). Rodar de novo não duplica nada.
 // A senha não fica no código: vai pela linha de comando. Peça a cada um para trocar no primeiro acesso.
 import 'dotenv/config';
+import fs from 'node:fs';
 import mysql from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
 
@@ -29,6 +30,14 @@ const resetar = args.includes('--resetar-senha');
 if (!senha || senha.length < 6) {
   console.error('Informe a senha inicial (mín. 6 caracteres): node scripts/usuarios-prf.js --senha <senha>');
   process.exit(1);
+}
+
+// No servidor o .env é do usuário do serviço (svapp, permissão 600): rodando como outro usuário, a senha do banco não é lida
+try { fs.accessSync('.env', fs.constants.R_OK); } catch (e) {
+  if (e.code === 'EACCES') {
+    console.error('Sem permissão para ler o .env (é do usuário do serviço). Rode assim:\n  sudo -u svapp node scripts/usuarios-prf.js --senha <senha>');
+    process.exit(1);
+  }
 }
 
 const conn = await mysql.createConnection({
