@@ -157,7 +157,8 @@ Quando o lote fecha, o registro não muda de estado: ganha `status_prf = 'fila'`
     3. **Vídeo que chega:** codec, resolução e quadros por segundo.
   - **Gerar vídeo de teste** junta os últimos 10 s do buffer num MP4 e mostra na tela. Se tocar ali, o clipe da infração também sai.
   - **Reiniciar buffer** refaz o stream no go2rtc com a URL RTSP atual.
-  - Lista os últimos resultados com o motivo, e alerta quando há infração **sem resposta**: nem clipe nem "sem clipe" no histórico. Isso indica falha no servidor; o log traz a linha `[clipe #id] não agendado: …`.
+  - Lista os últimos resultados com o motivo, e alerta quando há infração **sem resposta**: nem clipe nem "sem clipe" no histórico. Isso indica falha no servidor; o log traz a linha `[clipe #id] não agendado: …`. Conta só o que chegou depois que o servidor ligou, para uma versão antiga não gerar alarme falso.
+  - Velocidade média usa o vídeo da câmera de **saída** do trecho. Sem URL RTSP nela, o motivo é "A câmera CAM-xx não tem URL RTSP cadastrada".
   - Rota: `GET /api/sistema/clipes`, `POST /api/sistema/clipes/:camera/teste` e `POST /api/sistema/clipes/:camera/reiniciar`. Código em `services/clipes.js` (`diagnosticoClipes`, `clipeTeste`, `reiniciarBuffer`) e `web/src/components/DiagClipes.jsx`.
 
 ## 5. Passivo e revisão

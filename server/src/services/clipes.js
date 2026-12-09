@@ -262,7 +262,12 @@ async function semVideo(id, motivo) {
 export async function agendarClipe(ev) {
   if (!config.clipesAtivo || !ev?.id || !ev.camera_id) return;
   const a = aneis.get(ev.camera_id);
-  if (!a) { await semVideo(ev.id, 'A câmera não tem vídeo (RTSP) gravando no buffer neste momento'); return; }
+  if (!a) {
+    const c = await one('SELECT codigo, rtsp_url FROM cameras WHERE id=?', [ev.camera_id]).catch(() => null);
+    await semVideo(ev.id, c && !c.rtsp_url ? `A câmera ${c.codigo} não tem URL RTSP cadastrada: não grava vídeo`
+      : 'A câmera não tem vídeo (RTSP) gravando no buffer neste momento');
+    return;
+  }
   const agora = Date.now();
   const pre = PRE(), pos = POS();
   const aj = Number((await one('SELECT clipe_ajuste_s FROM cameras WHERE id=?', [ev.camera_id]).catch(() => null))?.clipe_ajuste_s || 0);
@@ -486,12 +491,15 @@ export async function diagnosticoClipes() {
   const ultimos = await q(`SELECT l.evento_id, l.criado_em, l.acao, l.detalhe, e.ocorrido_em, e.chave, an.nome analitico, c.codigo camera
       FROM evento_log l JOIN eventos e ON e.id=l.evento_id LEFT JOIN analiticos an ON an.chave=e.chave LEFT JOIN cameras c ON c.id=e.camera_id
       WHERE l.acao IN ${ACOES} ORDER BY l.id DESC LIMIT 30`);
-  // infrações de câmera com vídeo que nunca tiveram resposta (nem clipe nem "sem clipe"): o agendamento falhou calado
+  // infrações de câmera com vídeo que nunca tiveram resposta (nem clipe nem "sem clipe"): o agendamento falhou calado.
+  // Só desde que o servidor ligou: o que ficou para trás de uma versão anterior não é problema da que está rodando.
+  const ligadoEm = new Date(Date.now() - process.uptime() * 1000);
+  geral.servidor_desde = ligadoEm;
   const semResposta = await q(`SELECT e.id evento_id, e.ocorrido_em, e.recebido_em, an.nome analitico, c.codigo camera
       FROM eventos e JOIN analiticos an ON an.chave=e.chave AND an.infracao=1 JOIN cameras c ON c.id=e.camera_id AND c.rtsp_url IS NOT NULL AND c.rtsp_url<>''
-      WHERE e.recebido_em > NOW() - INTERVAL 24 HOUR AND e.recebido_em < NOW() - INTERVAL 4 MINUTE AND e.clipe IS NULL
+      WHERE e.recebido_em > NOW() - INTERVAL 24 HOUR AND e.recebido_em > NOW() - INTERVAL ? SECOND AND e.recebido_em < NOW() - INTERVAL 4 MINUTE AND e.clipe IS NULL
         AND NOT EXISTS (SELECT 1 FROM evento_log l WHERE l.evento_id=e.id AND l.acao IN ${ACOES})
-      ORDER BY e.id DESC LIMIT 20`);
+      ORDER BY e.id DESC LIMIT 20`, [Math.ceil(process.uptime())]);
   const [res] = await q(`SELECT SUM(l.acao='Clipe de vídeo gravado') gravados, SUM(l.acao='Sem clipe de vídeo') sem_clipe
       FROM evento_log l WHERE l.acao IN ${ACOES} AND l.criado_em > NOW() - INTERVAL 24 HOUR`);
   const motivos = await q(`SELECT l.detalhe motivo, COUNT(*) n FROM evento_log l WHERE l.acao='Sem clipe de vídeo' AND l.criado_em > NOW() - INTERVAL 24 HOUR

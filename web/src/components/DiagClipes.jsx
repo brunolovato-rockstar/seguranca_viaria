@@ -140,7 +140,7 @@ export default function DiagClipes() {
       </div>
 
       {d.sem_resposta.length > 0 && (
-        <div className="panel dc-alerta"><Icon n="alert" /><div><b>{d.sem_resposta.length} infração(ões) sem nenhuma resposta do vídeo nas últimas 24 h</b>
+        <div className="panel dc-alerta"><Icon n="alert" /><div><b>{d.sem_resposta.length} infração(ões) sem nenhuma resposta do vídeo desde que o servidor ligou ({fmtDT(g.servidor_desde)})</b>
           <p>Nem clipe nem "sem clipe" no histórico: o agendamento falhou sem registrar. Veja no log do servidor as linhas com <code>[clipe #</code>. Registros: {d.sem_resposta.map((x) => `#${x.evento_id}`).join(', ')}</p></div></div>
       )}
 
