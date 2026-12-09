@@ -2,7 +2,17 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { bus, useApp } from '../App.jsx';
-import { Head, fmtDT } from '../ui.jsx';
+import { Head, Icon, fmtDT } from '../ui.jsx';
+
+// cabeçalho de cada grupo: ícone e uma linha dizendo o que ele controla
+const GRUPO_INFO = {
+  video: ['film', 'Clipes das infrações e gravações do Ao Vivo'],
+  registros: ['records', 'Captura de eventos, leituras de placa e dados do SAT'],
+  uso: ['users', 'Avisos de carga do servidor no topo da tela'],
+  acesso: ['lock', 'Login e sessões dos usuários'],
+  cadastro: ['plate', 'Consulta do veículo pela placa, usada na triagem'],
+  triagem: ['inbox', 'Mesa de triagem, prazos, lotes e envio à PRF'],
+};
 
 const fmtV = (it, v) => (it.tipo === 'bool' ? (v ? 'ligado' : 'desligado')
   : it.tipo === 'segredo' ? (v?.definida ? `definida (termina em ${v.final})` : 'em branco')
@@ -46,9 +56,28 @@ export default function Configuracoes() {
     <>
       <Head crumb="Sistema" title="Configurações" />
       <p className="cfg-nota">As mudanças valem na hora, para todos os usuários, e continuam depois de reiniciar ou atualizar o servidor. O valor padrão de cada item vem do arquivo <code>server/.env</code>.</p>
-      {!d ? <div className="panel empty">Carregando…</div> : Object.entries(d.grupos).map(([g, nomeGrupo]) => (
-        <section key={g} className="panel cfg-grupo">
-          <div className="panel-h">{nomeGrupo}</div>
+      {d && (
+        <nav className="cfg-indice">
+          {Object.entries(d.grupos).map(([g, nome]) => {
+            const alt = d.itens.filter((it) => it.grupo === g && it.alterado).length;
+            return (
+              <a key={g} href={`#cfg-${g}`} onClick={(e) => { e.preventDefault(); document.getElementById(`cfg-${g}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
+                <Icon n={GRUPO_INFO[g]?.[0] || 'gear'} />{nome.replace(/ \(.*\)$/, '')}{alt > 0 && <em title={`${alt} alterado(s) pela tela`}>{alt}</em>}
+              </a>
+            );
+          })}
+        </nav>
+      )}
+      {!d ? <div className="panel empty">Carregando…</div> : Object.entries(d.grupos).map(([g, nomeGrupo]) => {
+        const itens = d.itens.filter((it) => it.grupo === g);
+        const alt = itens.filter((it) => it.alterado).length;
+        return (
+        <section key={g} id={`cfg-${g}`} className="panel cfg-grupo">
+          <header className="cfg-gh">
+            <span className="cfg-gi"><Icon n={GRUPO_INFO[g]?.[0] || 'gear'} /></span>
+            <div><h2>{nomeGrupo}</h2>{GRUPO_INFO[g] && <small>{GRUPO_INFO[g][1]}</small>}</div>
+            <span className="cfg-gc">{itens.length} {itens.length === 1 ? 'item' : 'itens'}{alt > 0 && <b> · {alt} alterado{alt > 1 ? 's' : ''} pela tela</b>}</span>
+          </header>
           {d.itens.filter((it) => it.grupo === g).map((it) => {
             const inativo = it.depende && !valorDe(it.depende);
             const r = rasc[it.chave];
@@ -102,7 +131,8 @@ export default function Configuracoes() {
           })}
           {g === 'cadastro' && <TesteCadastro ativo={!!valorDe('cadastroAtivo')} />}
         </section>
-      ))}
+        );
+      })}
     </>
   );
 }
