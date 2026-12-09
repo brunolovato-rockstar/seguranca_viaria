@@ -8,6 +8,7 @@ import * as T from '../services/triagem.js';
 import { listarConfiguracoes, alterarConfiguracao, restaurarConfiguracao } from '../services/configuracoes.js';
 import { consultarVeiculo } from '../services/cadastroVeiculo.js';
 import { planilha } from '../services/xlsx.js';
+import * as Enq from '../services/enquadramento.js';
 
 export const triagemRouter = express.Router();
 
@@ -179,6 +180,98 @@ triagemRouter.post('/lotes/:id(\\d+)/fechar', exige('triagem_lotes', 'agir'), en
   res.json(await T.fecharLote(req.params.id, req.user.usuario));
 }));
 
+// ---------- enquadramentos do registro e mesma passagem (docs/TRIAGEM.md 5.2) ----------
+const VER_REG = ['registros', 'triagem_aovivo', 'triagem_passivo', 'triagem_revisao'];
+triagemRouter.get('/:id(\\d+)/enquadramento', exige(VER_REG), envolve(async (req, res) => res.json(await Enq.estado(Number(req.params.id), req.user))));
+triagemRouter.put('/:id(\\d+)/enquadramento', exige(['triagem_aovivo', 'triagem_passivo', 'triagem_revisao'], 'agir'), envolve(async (req, res) => {
+  res.json(await Enq.definir(req.user, Number(req.params.id), req.body?.ids));
+}));
+triagemRouter.post('/:id(\\d+)/juntar', exige(['triagem_aovivo', 'triagem_passivo', 'triagem_revisao'], 'agir'), envolve(async (req, res) => {
+  res.json(await T.juntar(req.user, req.params.id, req.body?.outro));
+}));
+
+// ---------- lista de enquadramentos e vínculos com os analíticos (Regras e motivos → Enquadramentos) ----------
+const GRAV = Object.keys(Enq.GRAVIDADES);
+const txt = (v, n) => { const t = String(v ?? '').trim().slice(0, n); return t || null; };
+function enqDoCorpo(b = {}) {
+  const artigo = txt(b.artigo, 60), descricao = txt(b.descricao, 300);
+  if (!artigo || !descricao) throw Object.assign(new Error('Informe o artigo e a descrição.'), { status: 400 });
+  return { codigo: txt(b.codigo, 20), artigo, descricao, gravidade: GRAV.includes(b.gravidade) ? b.gravidade : null,
+    ativo: b.ativo === false ? 0 : 1, ordem: Number.isFinite(Number(b.ordem)) ? Number(b.ordem) : 1000 };
+}
+async function enqLista() {
+  const [lista, links, an, uso] = await Promise.all([
+    Enq.catalogo(true),
+    q('SELECT chave, enquadramento_id, padrao, regra FROM analitico_enquadramentos'),
+    q("SELECT chave, nome, grupo, laboratorio FROM analiticos WHERE infracao=1 ORDER BY laboratorio, FIELD(grupo,'cond','moto','circ','traf'), nome"),
+    q('SELECT enquadramento_id, COUNT(*) n FROM evento_enquadramentos GROUP BY enquadramento_id'),
+  ]);
+  const usados = new Map(uso.map((u) => [u.enquadramento_id, Number(u.n)]));
+  return {
+    gravidades: Enq.GRAVIDADES,
+    lista: lista.map((x) => ({ ...x, ativo: !!x.ativo, usados: usados.get(x.id) || 0 })),
+    analiticos: an.map((a) => ({ ...a, laboratorio: !!a.laboratorio,
+      vinculos: links.filter((l) => l.chave === a.chave).map((l) => ({ id: l.enquadramento_id, padrao: !!l.padrao, regra: typeof l.regra === 'string' ? JSON.parse(l.regra) : l.regra })) })),
+  };
+}
+triagemRouter.get('/enquadramentos', exige(VER_REG.concat('triagem_regras')), envolve(async (req, res) => res.json(await enqLista())));
+triagemRouter.post('/enquadramentos', exige('triagem_regras', 'agir'), envolve(async (req, res) => {
+  const m = enqDoCorpo(req.body);
+  await q('INSERT INTO enquadramentos (codigo, artigo, descricao, gravidade, ativo, ordem) VALUES (?,?,?,?,?,?)', [m.codigo, m.artigo, m.descricao, m.gravidade, m.ativo, m.ordem]);
+  console.warn(`[triagem] ${req.user.usuario}: enquadramento "${m.artigo}" criado`);
+  res.status(201).json(await enqLista());
+}));
+triagemRouter.put('/enquadramentos/:id(\\d+)', exige('triagem_regras', 'agir'), envolve(async (req, res) => {
+  const m = enqDoCorpo(req.body);
+  await q('UPDATE enquadramentos SET codigo=?, artigo=?, descricao=?, gravidade=?, ativo=?, ordem=? WHERE id=?', [m.codigo, m.artigo, m.descricao, m.gravidade, m.ativo, m.ordem, req.params.id]);
+  console.warn(`[triagem] ${req.user.usuario}: enquadramento #${req.params.id} "${m.artigo}" alterado${m.ativo ? '' : ' (desativado)'}`);
+  res.json(await enqLista());
+}));
+// vínculos de um analítico: [{id, padrao, regra}]
+triagemRouter.put('/enquadramentos/analitico/:chave', exige('triagem_regras', 'agir'), envolve(async (req, res) => {
+  const an = await one('SELECT chave FROM analiticos WHERE chave=? AND infracao=1', [req.params.chave]);
+  if (!an) return res.status(404).json({ erro: 'Analítico não encontrado.' });
+  const v = (Array.isArray(req.body?.vinculos) ? req.body.vinculos : []).slice(0, 30);
+  await q('DELETE FROM analitico_enquadramentos WHERE chave=?', [an.chave]);
+  for (const x of v) {
+    const r = x.regra && (x.regra.excesso_min != null || x.regra.excesso_max != null)
+      ? JSON.stringify({ excesso_min: x.regra.excesso_min == null || x.regra.excesso_min === '' ? null : Number(x.regra.excesso_min), excesso_max: x.regra.excesso_max == null || x.regra.excesso_max === '' ? null : Number(x.regra.excesso_max) }) : null;
+    await q('INSERT IGNORE INTO analitico_enquadramentos (chave, enquadramento_id, padrao, regra) VALUES (?,?,?,?)', [an.chave, Number(x.id), x.padrao ? 1 : 0, r]);
+  }
+  console.warn(`[triagem] ${req.user.usuario}: enquadramentos do analítico ${an.chave} alterados (${v.length})`);
+  res.json(await enqLista());
+}));
+// Colar da planilha: uma linha por enquadramento "código; artigo; descrição; gravidade" (tab, ; ou |).
+// Atualiza pelo código (ou artigo + descrição iguais); o resto entra como novo.
+triagemRouter.post('/enquadramentos/importar', exige('triagem_regras', 'agir'), envolve(async (req, res) => {
+  const linhas = String(req.body?.texto || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 2000);
+  const atual = await Enq.catalogo(true);
+  const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  const gravDe = (t) => { const n = norm(t); return n.startsWith('gravis') ? 'gravissima' : n.startsWith('grave') ? 'grave' : n.startsWith('med') ? 'media' : n.startsWith('lev') ? 'leve' : null; };
+  let novos = 0, alterados = 0; const erros = [];
+  let ordem = Math.max(0, ...atual.map((x) => x.ordem)) + 10;
+  for (const [i, l] of linhas.entries()) {
+    const c = l.split(/\t|;|\|/).map((x) => x.trim());
+    if (c.length < 3) { erros.push(`Linha ${i + 1}: precisa de código, artigo e descrição`); continue; }
+    if (i === 0 && /c[oó]digo/i.test(c[0])) continue; // cabeçalho
+    const [codigo, artigo, descricao, grav] = c;
+    if (!artigo || !descricao) { erros.push(`Linha ${i + 1}: sem artigo ou descrição`); continue; }
+    const ja = (codigo && atual.find((x) => x.codigo && norm(x.codigo) === norm(codigo)))
+      || atual.find((x) => norm(x.artigo) === norm(artigo) && norm(x.descricao) === norm(descricao))
+      || (codigo && atual.find((x) => !x.codigo && norm(x.artigo) === norm(artigo) && atual.filter((y) => norm(y.artigo) === norm(artigo)).length === 1));
+    const g = gravDe(grav);
+    if (ja) {
+      await q('UPDATE enquadramentos SET codigo=?, artigo=?, descricao=?, gravidade=COALESCE(?, gravidade), ativo=1 WHERE id=?', [txt(codigo, 20), txt(artigo, 60), txt(descricao, 300), g, ja.id]);
+      Object.assign(ja, { codigo: txt(codigo, 20), artigo, descricao }); alterados += 1;
+    } else {
+      const r = await q('INSERT INTO enquadramentos (codigo, artigo, descricao, gravidade, ordem) VALUES (?,?,?,?,?)', [txt(codigo, 20), txt(artigo, 60), txt(descricao, 300), g, ordem]);
+      atual.push({ id: r.insertId, codigo, artigo, descricao, ordem }); ordem += 10; novos += 1;
+    }
+  }
+  console.warn(`[triagem] ${req.user.usuario}: enquadramentos importados (${novos} novos, ${alterados} atualizados)`);
+  res.json({ novos, alterados, erros: erros.slice(0, 20), ...(await enqLista()) });
+}));
+
 // ---------- motivos de descarte ----------
 const GRUPOS_MOTIVO = ['imagem', 'video', 'analitico', 'regra', 'sistema', 'camera', 'outros'];
 triagemRouter.get('/motivos', envolve(async (req, res) => {
@@ -265,7 +358,7 @@ triagemRouter.get('/exportar', exige('triagem_painel'), envolve(async (req, res)
       l.duracao_s, l.motivo, l.detalhe,
       (SELECT x.detalhe FROM evento_log x WHERE x.evento_id=l.evento_id AND x.acao='Em análise' AND x.id<l.id ORDER BY x.id DESC LIMIT 1) origem,
       e.id, e.chave, a.nome analitico, a.grupo, e.ocorrido_em, e.placa, e.placa_ocr, e.placa_confianca, e.faixa, e.velocidade,
-      e.triagem, e.lote_id, c.codigo camera_codigo, c.nome camera_nome, c.rodovia, c.km
+      e.triagem, e.lote_id, e.camera_id, e.dados, c.codigo camera_codigo, c.nome camera_nome, c.rodovia, c.km
     FROM evento_log l JOIN eventos e ON e.id=l.evento_id
     LEFT JOIN usuarios u ON u.id=l.usuario_id LEFT JOIN analiticos a ON a.chave=e.chave LEFT JOIN cameras c ON c.id=e.camera_id
     WHERE l.criado_em BETWEEN ? AND ? AND l.usuario_id IS NOT NULL ${usuarioId ? 'AND l.usuario_id=?' : ''}
@@ -280,10 +373,14 @@ triagemRouter.get('/exportar', exige('triagem_painel'), envolve(async (req, res)
   const origemDe = (l) => (l.estado_de === 'revisao' ? 'Revisão' : l.estado_de === 'pendente' ? 'Passivo (em grupo)' : l.origem === 'Triagem ao vivo' ? 'Ao vivo' : l.origem ? 'Passivo' : '—');
   const obsDe = (l) => (['descartado', 'devolvido', 'pulado'].includes(tipoDe(l)) ? l.detalhe : null);
 
+  // enquadramentos: só nas decisões que confirmam a infração (validado/aprovado)
+  const confirmam = [...new Map(linhas.filter((l) => ['validado', 'aprovado'].includes(tipoDe(l))).map((l) => [l.id, l])).values()];
+  const enqs = await Enq.dosRegistros(confirmam);
+  const enqTxt = (l) => (['validado', 'aprovado'].includes(tipoDe(l)) ? (enqs.get(Number(l.id)) || []).map((x) => `${x.codigo ? `${x.codigo} ` : ''}${x.artigo}`).join(' + ') : '');
   const decisoes = linhas.map((l) => [
     l.criado_em, l.usuario_nome || l.usuario_txt, l.usuario_txt, l.acao, l.estado_de === 'revisao' ? '2ª (revisão)' : '1ª', origemDe(l),
     l.duracao_s != null && l.estado_de !== 'pendente' ? Number(l.duracao_s) : null,
-    l.id, l.analitico || l.chave, GRUPO[l.grupo] || l.grupo || '', l.ocorrido_em, l.placa || '', l.placa_ocr ? (l.placa_ocr === 'NAO_LIDA' ? 'não lida' : l.placa_ocr) : '',
+    l.id, l.analitico || l.chave, enqTxt(l), GRUPO[l.grupo] || l.grupo || '', l.ocorrido_em, l.placa || '', l.placa_ocr ? (l.placa_ocr === 'NAO_LIDA' ? 'não lida' : l.placa_ocr) : '',
     l.camera_codigo ? `${l.camera_codigo}${l.camera_nome ? ` · ${l.camera_nome}` : ''}` : '', l.rodovia ? `${l.rodovia}${l.km != null ? ` km ${String(l.km).replace('.', ',')}` : ''}` : '',
     l.faixa, l.velocidade, l.motivo || '', obsDe(l) || '', SITUACAO[l.triagem] || l.triagem || '', l.lote_id,
   ]);
@@ -308,7 +405,7 @@ triagemRouter.get('/exportar', exige('triagem_painel'), envolve(async (req, res)
     { nome: 'Decisões', colunas: [
       { titulo: 'Data/hora da decisão', tipo: 'data', largura: 20 }, { titulo: 'Agente', largura: 22 }, { titulo: 'Usuário', largura: 14 },
       { titulo: 'Decisão', largura: 20 }, { titulo: 'Etapa', largura: 12 }, { titulo: 'Origem', largura: 18 }, { titulo: 'Tempo de análise (s)', tipo: 'decimal', largura: 12 },
-      { titulo: 'Registro', tipo: 'numero', largura: 10 }, { titulo: 'Infração', largura: 30 }, { titulo: 'Grupo', largura: 24 }, { titulo: 'Ocorrido em', tipo: 'data', largura: 20 },
+      { titulo: 'Registro', tipo: 'numero', largura: 10 }, { titulo: 'Infração', largura: 30 }, { titulo: 'Enquadramento', largura: 30 }, { titulo: 'Grupo', largura: 24 }, { titulo: 'Ocorrido em', tipo: 'data', largura: 20 },
       { titulo: 'Placa', largura: 10 }, { titulo: 'Placa lida pela câmera (corrigida)', largura: 16 }, { titulo: 'Câmera', largura: 26 }, { titulo: 'Local', largura: 18 },
       { titulo: 'Faixa', tipo: 'numero', largura: 7 }, { titulo: 'Velocidade (km/h)', tipo: 'decimal', largura: 10 }, { titulo: 'Motivo do descarte', largura: 26 },
       { titulo: 'Observação', largura: 34 }, { titulo: 'Situação atual', largura: 18 }, { titulo: 'Lote', tipo: 'numero', largura: 8 },

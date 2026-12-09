@@ -1,9 +1,10 @@
-// Triagem → Regras e motivos: liga/desliga a triagem, etapas, prazo e alertas, hora da rotina dos lotes
-// e a lista de motivos de descarte. Mudanças valem na hora. Regras: docs/TRIAGEM.md
+// Triagem → Regras e motivos: liga/desliga a triagem, etapas, prazo e alertas, hora da rotina dos lotes,
+// a lista de enquadramentos (e o que cada analítico sugere) e a lista de motivos de descarte. Mudanças valem na hora. Regras: docs/TRIAGEM.md
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../App.jsx';
 import { Head, Icon, fmtDT } from '../ui.jsx';
+import TriagemEnquadramentos from './TriagemEnquadramentos.jsx';
 
 const GRUPOS = { imagem: 'Imagem', video: 'Vídeo', analitico: 'Analítico', regra: 'Regra', sistema: 'Sistema', camera: 'Câmera', outros: 'Outros' };
 const fmtV = (it, v) => (it.tipo === 'bool' ? (v ? 'ligada' : 'desligada') : `${Number(v).toLocaleString('pt-BR')}${it.unidade ? ` ${it.unidade}` : ''}`);
@@ -73,6 +74,8 @@ export default function TriagemRegras() {
           );
         })}
       </section>
+
+      <TriagemEnquadramentos agir={agir} />
 
       <section className="panel" style={{ marginTop: 16 }}>
         <div className="panel-h">Motivos de descarte<span className="r">{agir && <button className="btn sm pri" onClick={() => setEd({ ...NOVO })}><Icon n="plus" />Novo motivo</button>}</span></div>

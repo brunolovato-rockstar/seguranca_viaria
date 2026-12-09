@@ -70,6 +70,8 @@ const P = {
   stack: <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 13l9 5 9-5" /></>,
   box: <><path d="M3 7l9-4 9 4v10l-9 4-9-4z" /><path d="M3 7l9 4 9-4M12 11v10" /></>,
   undo: <path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />,
+  lei: <><path d="M12 3v18M7 21h10M5 7h14M12 5l-7 2M12 5l7 2" /><path d="M2.5 14L5 7.5 7.5 14a2.5 2.5 0 0 1-5 0zM16.5 14L19 7.5l2.5 6.5a2.5 2.5 0 0 1-5 0z" /></>,
+  juntar: <><path d="M6 4v5a5 5 0 0 0 5 5h7" /><path d="M6 20v-2a4 4 0 0 1 4-4" /><path d="M15 11l3 3-3 3" /></>,
   x: <path d="M6 6l12 12M18 6L6 18" />,
   skip: <path d="M5 5l9 7-9 7zM18 5v14" />,
   timer: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></>,

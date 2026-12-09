@@ -100,6 +100,8 @@ await addCol('evento_log', 'estado_de', 'VARCHAR(20) NULL');
 await addCol('evento_log', 'estado_para', 'VARCHAR(20) NULL');
 await addCol('evento_log', 'duracao_s', 'DECIMAL(10,1) NULL');
 await addCol('evento_imagens', 'tarjas', 'JSON NULL'); // áreas ocultadas na imagem (motorista, passageiros)
+await addCol('eventos', 'juntado_a', 'BIGINT UNSIGNED NULL'); // mesma passagem (enquadramentos)
+await addCol('eventos', 'enq_definido', 'TINYINT(1) NOT NULL DEFAULT 0'); // o agente mexeu no enquadramento
 for (const [ix, def] of [['ix_ev_triagem', '(triagem, ocorrido_em)'], ['ix_ev_lote', '(lote_id)']]) {
   const [[c]] = await conn.query("SELECT COUNT(*) n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=? AND TABLE_NAME='eventos' AND INDEX_NAME=?", [name, ix]);
   if (!c.n) { await conn.query(`ALTER TABLE eventos ADD INDEX ${ix} ${def}`); console.log(`→ Índice eventos.${ix} criado`); }
@@ -128,8 +130,64 @@ if (triagemNova) { // registros que já existiam: aguardando vão para o passivo
   if (!v.n) { await conn.query("INSERT INTO descarte_motivos (nome, grupo, erro_analitico, exige_texto, ordem) VALUES ('Veículo não confere com o cadastro', 'regra', 0, 0, 25)"); console.log('→ Motivo "Veículo não confere com o cadastro" criado'); }
 }
 
+{ // motivo do "juntar" (mesma passagem): o registro juntado sai como descartado com este motivo
+  const [[j]] = await conn.query("SELECT COUNT(*) n FROM descarte_motivos WHERE nome='Juntado a outro registro (mesma passagem)'");
+  if (!j.n) { await conn.query("INSERT INTO descarte_motivos (nome, grupo, erro_analitico, exige_texto, ordem) VALUES ('Juntado a outro registro (mesma passagem)', 'sistema', 0, 0, 65)"); console.log('→ Motivo "Juntado a outro registro (mesma passagem)" criado'); }
+}
+
 console.log('→ Analíticos e códigos (db/seed.sql)');
 await conn.query(fs.readFileSync(path.join(dbDir, 'seed.sql'), 'utf8'));
+
+{ // Enquadramentos provisórios (artigos do CTB, sem código): só na primeira vez. Depois a lista é da tela
+  // Triagem → Regras e motivos → Enquadramentos (dá para colar a lista oficial da PRF com os códigos).
+  const [[n]] = await conn.query('SELECT COUNT(*) n FROM enquadramentos');
+  if (!n.n) {
+    const ENQ = [ // ref, artigo, descrição, gravidade
+      ['167c', 'Art. 167', 'Deixar o condutor de usar o cinto de segurança', 'grave'],
+      ['167p', 'Art. 167', 'Deixar o passageiro de usar o cinto de segurança', 'grave'],
+      ['252pu', 'Art. 252, parágrafo único', 'Dirigir segurando ou manuseando telefone celular', 'gravissima'],
+      ['252vi', 'Art. 252, VI', 'Dirigir utilizando-se de fones nos ouvidos conectados a aparelhagem sonora ou de telefone celular', 'media'],
+      ['252v', 'Art. 252, V', 'Dirigir com apenas uma das mãos (exceto para sinais, mudar marcha ou acionar equipamentos)', 'media'],
+      ['244i', 'Art. 244, I', 'Conduzir motocicleta sem usar capacete de segurança', 'gravissima'],
+      ['244ii', 'Art. 244, II', 'Conduzir motocicleta transportando passageiro sem capacete de segurança', 'gravissima'],
+      ['244v', 'Art. 244, V', 'Conduzir motocicleta transportando criança menor de 10 anos ou que não tenha condições de cuidar da própria segurança', 'gravissima'],
+      ['231vii', 'Art. 231, VII', 'Transitar com lotação excedente', 'media'],
+      ['218i', 'Art. 218, I', 'Transitar em velocidade superior à máxima permitida em até 20%', 'media'],
+      ['218ii', 'Art. 218, II', 'Transitar em velocidade superior à máxima permitida em mais de 20% até 50%', 'grave'],
+      ['218iii', 'Art. 218, III', 'Transitar em velocidade superior à máxima permitida em mais de 50%', 'gravissima'],
+      ['219', 'Art. 219', 'Transitar em velocidade inferior à metade da máxima estabelecida para a via', 'media'],
+      ['186i', 'Art. 186, I', 'Transitar pela contramão em vias com duplo sentido de circulação (exceto para ultrapassar)', 'grave'],
+      ['186ii', 'Art. 186, II', 'Transitar pela contramão em vias com sinalização de sentido único de circulação', 'gravissima'],
+      ['203v', 'Art. 203, V', 'Ultrapassar pela contramão onde houver linha contínua (simples ou dupla) amarela', 'gravissima'],
+      ['181xviii', 'Art. 181, XVIII', 'Estacionar em local e horário proibidos especificamente pela sinalização', 'media'],
+      ['168', 'Art. 168', 'Transportar crianças em veículo automotor sem observância das normas de segurança', 'gravissima'],
+      ['230ii', 'Art. 230, II', 'Conduzir o veículo transportando passageiros em compartimento de carga', 'gravissima'],
+      ['192', 'Art. 192', 'Deixar de guardar distância de segurança lateral e frontal', 'grave'],
+      ['185ii', 'Art. 185, II', 'Deixar de conservar nas faixas da direita os veículos lentos e de maior porte', 'media'],
+    ];
+    const ids = {};
+    for (const [i, [ref, art, desc, grav]] of ENQ.entries()) {
+      const [r] = await conn.query('INSERT INTO enquadramentos (ref, artigo, descricao, gravidade, ordem) VALUES (?,?,?,?,?)', [ref, art, desc, grav, (i + 1) * 10]);
+      ids[ref] = r.insertId;
+    }
+    const V = (min, max) => JSON.stringify({ excesso_min: min, excesso_max: max });
+    const LIG = [ // analítico, ref, padrão, regra
+      ['cinto', '167c', 1], ['cinto', '167p', 0], ['passageiro', '167p', 1],
+      ['celular', '252pu', 1], ['celular', '252vi', 0], ['fumar', '252v', 1],
+      ['capacete', '244i', 1], ['capacete', '244ii', 0], ['sobrecarga', '231vii', 1],
+      ['velocidade', '218i', 1, V(null, 20)], ['velocidade', '218ii', 1, V(20, 50)], ['velocidade', '218iii', 1, V(50, null)],
+      ['vel_media', '218i', 1, V(null, 20)], ['vel_media', '218ii', 1, V(20, 50)], ['vel_media', '218iii', 1, V(50, null)],
+      ['devagar', '219', 1], ['contramao', '186i', 1], ['contramao', '186ii', 0], ['faixa', '203v', 1], ['estacionamento', '181xviii', 1],
+      ['crianca_banco', '168', 1], ['cacamba', '230ii', 1], ['crianca_moto', '244v', 1], ['distancia_seg', '192', 1], ['faixa_direita', '185ii', 1],
+    ];
+    const [an] = await conn.query('SELECT chave FROM analiticos');
+    const existe = new Set(an.map((a) => a.chave));
+    for (const [chave, ref, padrao, regra = null] of LIG) {
+      if (existe.has(chave)) await conn.query('INSERT IGNORE INTO analitico_enquadramentos (chave, enquadramento_id, padrao, regra) VALUES (?,?,?,?)', [chave, ids[ref], padrao, regra]);
+    }
+    console.log(`→ ${ENQ.length} enquadramentos provisórios (CTB, sem código) e vínculos com os analíticos`);
+  }
+}
 
 const adminUser = (process.env.ADMIN_USER || 'admin').toLowerCase();
 const [[admin]] = await conn.query('SELECT id FROM usuarios WHERE usuario=?', [adminUser]);

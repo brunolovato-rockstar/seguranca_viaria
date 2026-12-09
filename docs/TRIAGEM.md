@@ -233,6 +233,64 @@ O pop-up do registro (Registros, Vídeo Ao Vivo, Mapa…) usa o mesmo layout da 
 - **Atualização automática:** o pop-up se atualiza a cada aviso da triagem (WebSocket `triagem`). Quando a pessoa solta o registro sem decidir, a borda some e o "Triar agora" volta sozinho.
 - **Com você:** se o registro já está com quem abriu o pop-up, o botão vira **Continuar triagem** e volta para a tela onde ele estava (ao vivo, Passivo ou Revisão).
 
+### 5.4 Enquadramento e mesma passagem
+
+Um registro pode ter **mais de um enquadramento** (ex.: sem cinto e celular na mesma foto). Quem está com o registro (em análise ou em revisão) confirma, tira ou acrescenta; os outros só veem.
+
+```mermaid
+flowchart LR
+  A[Registro chega] --> P[Padrão do analítico<br/>já marcado]
+  P --> AG{Agente}
+  AG -- confirma / tira / acrescenta --> G[Gravado no registro]
+  AG -- Juntar outro da mesma passagem --> J[Enquadramentos do outro<br/>vêm para este]
+  J --> D[Outro: descartado<br/>Juntado a outro registro]
+  G --> V[Validar / Aprovar<br/>exige ao menos 1]
+  V --> PRF[API da PRF:<br/>enquadramentos + registros_juntados]
+```
+
+**Lista de enquadramentos** (Triagem → Regras e motivos → Enquadramentos, tabela `enquadramentos`):
+
+- Cada item tem código (PRF/RENAINF), artigo, descrição, gravidade e ordem.
+- A carga inicial é **provisória**: artigos do CTB sem código. Quando a PRF mandar a lista oficial, use **Colar lista da PRF** (uma linha por item: código · artigo · descrição · gravidade, separados por tabulação, `;` ou `|`). O código atualiza o item que já existe; sem código igual, procura pelo artigo e pela descrição; o resto entra como novo.
+- Item já usado não é excluído: desative.
+
+**O que cada analítico sugere** (tabela `analitico_enquadramentos`):
+
+| Analítico | Padrão (★) | Outras sugestões |
+| --- | --- | --- |
+| Condutor sem cinto | Art. 167 (condutor) | Art. 167 (passageiro) |
+| Passageiro sem cinto | Art. 167 (passageiro) | — |
+| Uso de celular | Art. 252, parágrafo único | Art. 252, VI |
+| Fumar ao dirigir | Art. 252, V (provisório) | — |
+| Sem capacete | Art. 244, I | Art. 244, II |
+| Sobrecarga | Art. 231, VII | — |
+| Excesso de velocidade e velocidade média | Art. 218 pela faixa de excesso: I até 20%, II de 20% a 50%, III acima de 50% | — |
+| Muito devagar | Art. 219 | — |
+| Contramão | Art. 186, I | Art. 186, II |
+| Mudança de faixa proibida | Art. 203, V | — |
+| Estacionamento irregular | Art. 181, XVIII | — |
+| Laboratório: criança no banco, caçamba, criança na moto, distância, faixa da direita | Art. 168, 230 II, 244 V, 192, 185 II | — |
+| Veículo não motorizado | nenhum: o agente escolhe | — |
+
+- **Velocidade:** o excesso vem do trecho (velocidade média) ou da velocidade medida sobre o limite da câmera (`cameras.limite_kmh`, ou o `SpeedLimit` que a câmera mandar). Sem limite conhecido, nada vem marcado e a tela pede para escolher o inciso.
+- **No registro** (tabela `evento_enquadramentos`, com `origem` = `analitico`, `agente` ou `juntado`):
+  - Enquanto ninguém mexe, vale o padrão (aparece como "padrão").
+  - A primeira mudança do agente grava tudo e marca `eventos.enq_definido = 1`: a partir daí vale o que ele deixou, mesmo vazio.
+  - Ao **validar** (1ª etapa) ou **aprovar** (revisão), o padrão é gravado se ninguém mexeu. Sem nenhum enquadramento, não valida: "Escolha ao menos um enquadramento antes de validar." (regra `triagemEnqObrigatorio`).
+  - Cada mudança entra na trilha como **Enquadramento** (`+ Art. 252, VI · − Art. 167`).
+- **Na tela:** quadro **Enquadramento** abaixo da conferência do veículo, com borda azul (vermelha quando falta enquadramento), itens com a cor da gravidade e um resumo no cabeçalho do registro, sempre à vista. Clicar no resumo leva ao quadro.
+
+**Mesma passagem** (regra `triagemPassagemS`, padrão ±5 s):
+
+- **O que conta:** outros registros de infração da **mesma câmera**, até ±5 s, com a **mesma placa**. Se um dos dois não tem placa, vale a **mesma faixa**.
+- **Na tela:** o quadro mostra a lista em âmbar, com foto, horário, diferença em segundos e enquadramentos. O cabeçalho ganha o aviso "N na mesma passagem". Se um enquadramento marcado aqui também está num registro da passagem ainda não juntado, aparece o alerta "Junte para não enviar em dobro".
+- **Juntar** (`POST /api/triagem/:id/juntar {outro}`): o sistema só sugere; o agente confirma.
+  - Só quem está com o registro pode juntar. O outro precisa estar livre (passivo, fila ou aguardando revisão). Com outra pessoa, aparece "com fulano" e não junta.
+  - Os enquadramentos do outro vêm para este (`origem = juntado`, "veio do #N"). O outro sai como **descartado**, com o motivo "Juntado a outro registro (mesma passagem)", `juntado_a = este` e `status_prf = na`. O que já estava juntado ao outro passa para este.
+  - Trilha: "Juntou registro" neste e "Juntado" no outro.
+- **Reabrir** um juntado (supervisor) separa de novo: ele volta ao passivo, e o principal perde os enquadramentos que vieram dele, se ainda não foi aprovado.
+- Se o principal for **descartado**, os juntados continuam descartados. O supervisor pode reabrir.
+
 ## 6. Descarte
 
 - Todo descarte exige um motivo ativo de `descarte_motivos`. O motivo pode exigir observação escrita (`exige_texto`).
@@ -273,16 +331,17 @@ stateDiagram-v2
 - **Coletado:** quando todos os registros do lote foram entregues (`status_prf = 'enviado'`).
 - **Placa corrigida depois do envio** volta para a fila da API como reenvio, como antes. O lote continua `coletado`.
 
-### API da PRF (versão 1.3)
+### API da PRF (versão 1.4)
 
 - Cada registro de `/api/prf/v1/registros` ganha:
   - `lote: { id, dia }`
   - `revisado_por` e `revisado_em`
+  - 1.4: `enquadramentos: [{ codigo, artigo, descricao, gravidade }]` (os confirmados na triagem; `codigo` fica `null` até a lista oficial ser carregada) e `registros_juntados: [ids]` (registros da mesma passagem juntados a este, que não são entregues)
 - Novas rotas:
   - `GET /api/prf/v1/lotes?dias=7`: lotes liberados e coletados, com quantidades.
   - `GET /api/prf/v1/lotes/:id`: os registros do lote. Coletar por aqui também marca os registros como entregues.
 - Quem coleta registro a registro (`/registros?desde=`) não precisa mudar nada.
-- O dicionário em PDF (`docs/Dicionario_Integracao_PRF_v1.2.pdf`) ainda está na 1.2: gerar a 1.3 com `docs/gerar_dicionario_prf.py` quando for enviar à PRF.
+- O dicionário em PDF (`docs/Dicionario_Integracao_PRF_v1.2.pdf`) ainda está na 1.2: gerar a 1.4 com `docs/gerar_dicionario_prf.py` quando for enviar à PRF.
 
 ## 8. Prazo e alertas
 
@@ -349,7 +408,7 @@ Rota: `GET /api/triagem/exportar?de=AAAA-MM-DD&ate=AAAA-MM-DD&usuario=todos|eu|<
 
 | Aba | Conteúdo |
 | --- | --- |
-| Decisões | Uma linha por decisão: data/hora, agente, usuário, decisão, etapa, origem (ao vivo, passivo, passivo em grupo, revisão), tempo de análise (s), registro, infração, grupo, ocorrido em, placa, placa lida pela câmera (quando corrigida), câmera, local, faixa, velocidade, motivo do descarte, observação, situação atual e lote |
+| Decisões | Uma linha por decisão: data/hora, agente, usuário, decisão, etapa, origem (ao vivo, passivo, passivo em grupo, revisão), tempo de análise (s), registro, infração, enquadramento (nas validações e aprovações), grupo, ocorrido em, placa, placa lida pela câmera (quando corrigida), câmera, local, faixa, velocidade, motivo do descarte, observação, situação atual e lote |
 | Resumo por agente | Período, filtros, quem gerou e quando; por agente, validados, aprovados, descartados, devolvidos, pulados, total e tempos médios da 1ª etapa e da revisão |
 
 - **Valores:** datas e números vão como valores de verdade, então o Excel ordena, filtra e soma.
@@ -487,6 +546,8 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | `sessaoInativaMin` | `SESSAO_INATIVA_MIN` | 5 | Minutos sem uso para liberar um novo login |
 | `cadastroAtivo`, `cadastroUrl`, `cadastroCaminho`, `cadastroChave`, `cadastroAuth`, `cadastroFonte`, `cadastroCacheH`, `cadastroTimeoutS` | `CADASTRO_VEICULO_*` | ver §5.1 | Consulta do veículo pela placa |
 | `triagemTarjaPrf` | `TRIAGEM_TARJA_PRF=0` desliga | ligada | Envia à PRF as fotos com as áreas ocultadas (seção 10) |
+| `triagemEnqObrigatorio` | `TRIAGEM_ENQ_OBRIGATORIO=0` desliga | ligada | Validar e aprovar exigem ao menos um enquadramento (seção 5.4) |
+| `triagemPassagemS` | `TRIAGEM_PASSAGEM_S` | 5 | Mesma passagem: ± segundos na mesma câmera; 0 = não procura (seção 5.4) |
 
 ## 13. Onde está no código
 
@@ -503,7 +564,7 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | Pop-up da triagem no Vídeo Ao Vivo | `web/src/pages/AoVivo.jsx` + `useAgenteAoVivo()` em `components/Triagem.jsx` |
 | Clipe e "Sem clipe de vídeo" | `server/src/services/clipes.js` (`semVideo()`) |
 | API da PRF (lotes, `revisado_por`) | `server/src/routes/prf.js` |
-| Banco: tabelas e migração | `db/schema.sql` (inclui `sugestoes` e `sessoes`), `server/scripts/db-init.js` |
+| Banco: tabelas e migração | `db/schema.sql` (inclui `sugestoes`, `sessoes`, `enquadramentos`, `analitico_enquadramentos`, `evento_enquadramentos`), `server/scripts/db-init.js` |
 | Telas | `web/src/pages/TriagemAoVivo.jsx`, `TriagemFila.jsx` (Passivo e Revisão), `TriagemPainel.jsx`, `TriagemLotes.jsx`, `TriagemRegras.jsx`, `Usuarios.jsx` |
 | Peças comuns (barra, prazo, descarte, botões) | `web/src/components/Triagem.jsx` |
 | Menu por perfil | `web/src/App.jsx` (`MENU`, `menuVisivel`) |
@@ -512,6 +573,7 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | Sugestões e melhorias | `server/src/routes/sugestoes.js`, `web/src/components/Sugestoes.jsx`, `web/src/pages/Sugestoes.jsx` |
 | Uma sessão por usuário | `server/src/services/sessoes.js`, `server/src/auth.js` (login, `requireAuth`, `/auth/sessoes`), `server/src/ws.js` (renovação e `derrubarSessao`), aba Sessões em `pages/Usuarios.jsx` |
 | Planilhas Excel (sem dependência) | `server/src/services/xlsx.js` (`planilha({ abas })`) |
+| Enquadramentos e mesma passagem | `server/src/services/enquadramento.js` (sugeridos, padrão por excesso, `garantir`, `mesmaPassagem`, `dosRegistros`), `juntar()` e `reabrir()` em `services/triagem.js`, `web/src/components/Enquadramento.jsx` (quadro e resumo no cabeçalho), `web/src/pages/TriagemEnquadramentos.jsx` (lista, vínculos, colar lista da PRF) |
 
 ### Rotas internas (`/api/triagem`, com login)
 
@@ -528,6 +590,9 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | `GET /exportar?de&ate&usuario&decisoes` · `GET /exportar/opcoes` | Painel · ver (o seu) / agir (equipe ou um agente) |
 | `GET /lotes` · `GET /lotes/:id` · `POST /lotes/:id/fechar` | Lotes · ver / agir |
 | `GET /motivos` · `POST/PUT /motivos` | logado / Regras · agir |
+| `GET /:id/enquadramento` | Registros ou triagem · ver |
+| `PUT /:id/enquadramento {ids}` · `POST /:id/juntar {outro}` | ter o registro + agir em ao vivo, passivo ou revisão |
+| `GET /enquadramentos` · `POST/PUT /enquadramentos` · `PUT /enquadramentos/analitico/:chave {vinculos}` · `POST /enquadramentos/importar {texto}` | ver / Regras · agir |
 | `GET/PUT/DELETE /regras/:chave` | Regras · ver / agir |
 
 ## 14. Mudanças comuns
@@ -537,6 +602,8 @@ Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Si
 | Voltar a 1 etapa | Regras e motivos → Etapas = 1 (sem código) |
 | Outro prazo ou outros alertas | Regras e motivos (sem código) |
 | Novo motivo de descarte | Regras e motivos → Novo motivo (sem código) |
+| Lista oficial de enquadramentos da PRF | Regras e motivos → Enquadramentos → Colar lista da PRF (sem código) |
+| Mudar o que um analítico sugere | Regras e motivos → Enquadramento sugerido por analítico → Editar (sem código) |
 | Lote por quantidade em vez de diário | `aprovarInterno()` e `rotinaLotes()` em `services/triagem.js`: abrir um lote novo quando `qtd` chegar ao limite |
 | Prioridade por tipo na fila | `ORDER BY` em `distribuirInterno()` e `pegar()` (hoje: `ocorrido_em, id`) |
 | Tempo limite de análise | Em `verificarSoltos()`, soltar `analise` com `triagem_desde` mais velho que o limite |

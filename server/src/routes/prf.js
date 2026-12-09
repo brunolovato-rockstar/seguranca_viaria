@@ -9,9 +9,10 @@ import { q, one } from '../db.js';
 import { config } from '../config.js';
 import { conferirColeta } from '../services/triagem.js';
 import { fotoComTarjas } from '../services/tarjas.js';
+import { dosRegistros } from '../services/enquadramento.js';
 
 export const prfRouter = express.Router();
-const VERSAO = '1.3'; // 1.3: lote (triagem) e revisado_por em cada registro; consulta de lotes
+const VERSAO = '1.4'; // 1.4: enquadramentos e registros_juntados · 1.3: lote (triagem) e revisado_por em cada registro; consulta de lotes
 
 export const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 
@@ -54,7 +55,7 @@ prfRouter.use(exigeToken);
 
 // ---------- consulta ----------
 const SELECT = `
-  SELECT e.id, e.chave, a.nome AS analitico_nome, e.ocorrido_em, e.placa, e.placa_ocr, e.tipo_veiculo, e.marca, e.modelo, e.cor_veiculo,
+  SELECT e.id, e.chave, e.camera_id, a.nome AS analitico_nome, e.ocorrido_em, e.placa, e.placa_ocr, e.tipo_veiculo, e.marca, e.modelo, e.cor_veiculo,
          e.velocidade, e.faixa, e.sentido, e.dados, e.validado_em, e.prf_fila_em, e.status_prf, e.clipe, e.clipe_offset_s,
          c.codigo AS camera, c.rodovia, c.km, c.pista, c.latitude, c.longitude, c.limite_kmh,
          u.usuario AS validado_por, r.usuario AS revisado_por, e.revisado_em, e.lote_id, lt.dia AS lote_dia
@@ -73,6 +74,8 @@ async function montar(req, rows) {
   const porEv = new Map();
   for (const i of imgs) { if (!porEv.has(i.evento_id)) porEv.set(i.evento_id, []); porEv.get(i.evento_id).push(i); }
   const base = `${req.protocol}://${req.get('host')}/api/prf/v1/registros`;
+  const enqs = await dosRegistros(rows);
+  const junt = await q(`SELECT id, juntado_a FROM eventos WHERE juntado_a IN (${rows.map(() => '?').join(',')})`, rows.map((r) => r.id));
   return rows.map((r) => {
     let d = r.dados;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch { d = null; } }
@@ -81,6 +84,8 @@ async function montar(req, rows) {
       id: r.id,
       analitico: r.chave,
       analitico_nome: r.analitico_nome,
+      enquadramentos: enqs.get(Number(r.id)) || [],
+      registros_juntados: junt.filter((j) => Number(j.juntado_a) === Number(r.id)).map((j) => Number(j.id)),
       ocorrido_em: iso(r.ocorrido_em),
       placa: r.placa || null,
       placa_corrigida: !!r.placa_ocr,

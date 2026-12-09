@@ -16,6 +16,7 @@
 import { q, one } from '../db.js';
 import { config } from '../config.js';
 import { broadcast, enviarPara } from '../ws.js';
+import * as Enq from './enquadramento.js';
 
 export const ESTADOS = {
   na: 'Não se aplica', pendente: 'Pendente (passivo)', fila: 'Na fila', analise: 'Em análise', validado: 'Validado (1ª etapa)',
@@ -211,6 +212,7 @@ export function decidir(user, id, acao, { motivo_id: motivoId, obs } = {}) {
     if (e.triagem_usuario_id !== user.id) throw erro(409, `O registro #${id} não está com você (${ESTADOS[e.triagem] || e.triagem}).`);
     if (acao === 'validar') {
       if (e.triagem !== 'analise') throw erro(409, 'Só dá para validar um registro em análise.');
+      await Enq.garantir(id, user); // grava o enquadramento padrão se o agente não mexeu; sem nenhum, não valida
       if (config.triagemEtapas >= 2) {
         await mudar(id, { de: ['analise'], para: 'validado', user, dono: user,
           set: { triagem_usuario_id: null, triagem_origem: null, triagem_evitar_id: null, validado_por: user.id, validado_em: AGORA },
@@ -219,6 +221,7 @@ export function decidir(user, id, acao, { motivo_id: motivoId, obs } = {}) {
     } else if (acao === 'aprovar') {
       if (e.triagem !== 'revisao') throw erro(409, 'Só dá para aprovar um registro em revisão.');
       if (e.validado_por === user.id) throw erro(409, 'Você validou este registro na 1ª etapa: outra pessoa precisa revisar.');
+      await Enq.garantir(id, user);
       await aprovarInterno(id, user, { revisor: true, dono: user });
     } else if (acao === 'descartar') {
       if (!['analise', 'revisao'].includes(e.triagem)) throw erro(409, 'Só dá para descartar um registro em análise ou em revisão.');
@@ -282,13 +285,56 @@ export function soltar(user, tipo) {
   }).then(avisar);
 }
 
-/** Supervisor: descartado volta para o passivo. */
+/** Supervisor: descartado volta para o passivo. Se tinha sido juntado, separa de novo (o principal perde o que veio dele, se ainda não foi aprovado). */
 export function reabrir(user, id, obs) {
   return serial(async () => {
-    await mudar(Number(id), { de: ['descartado'], para: 'pendente', user,
-      set: { status_validacao: 'aguardando', status_prf: 'aguardando', descarte_motivo_id: null, descarte_obs: null, validado_por: null, validado_em: null, revisado_por: null, revisado_em: null },
+    id = Number(id);
+    const e = await one('SELECT juntado_a FROM eventos WHERE id=?', [id]);
+    await mudar(id, { de: ['descartado'], para: 'pendente', user,
+      set: { status_validacao: 'aguardando', status_prf: 'aguardando', descarte_motivo_id: null, descarte_obs: null, validado_por: null, validado_em: null, revisado_por: null, revisado_em: null, juntado_a: null },
       acao: 'Reaberto', detalhe: obs ? String(obs).slice(0, 300) : 'Volta para o passivo' });
+    if (e?.juntado_a) {
+      const p = await one('SELECT triagem FROM eventos WHERE id=?', [e.juntado_a]);
+      if (p && p.triagem !== 'aprovado') await q("DELETE FROM evento_enquadramentos WHERE evento_id=? AND origem='juntado' AND de_evento_id=?", [e.juntado_a, id]);
+      await log(e.juntado_a, user, 'Separado', `O registro #${id}, que tinha sido juntado a este, foi reaberto${p && p.triagem !== 'aprovado' ? ': os enquadramentos que vieram dele saíram' : ''}`);
+    }
   }).then(avisar);
+}
+
+/**
+ * Mesma passagem: junta o registro "outro" ao registro que está com o usuário (id).
+ * Os enquadramentos do outro vêm para este (origem 'juntado'); o outro sai como descartado com o motivo
+ * "Juntado a outro registro (mesma passagem)" e juntado_a = id. O outro precisa estar livre (pendente, fila ou validado).
+ */
+export function juntar(user, id, outroId) {
+  id = Number(id); outroId = Number(outroId);
+  return serial(async () => {
+    if (!config.triagemAtiva) throw erro(409, 'A triagem está desligada.');
+    const e = await one('SELECT id, triagem, triagem_usuario_id FROM eventos WHERE id=?', [id]);
+    if (!e) throw erro(404, 'Registro não encontrado.');
+    if (e.triagem_usuario_id !== user.id || !['analise', 'revisao'].includes(e.triagem)) throw erro(409, 'Só quem está com o registro (em análise ou em revisão) pode juntar.');
+    const mp = (await Enq.mesmaPassagem(id)).find((x) => x.id === outroId);
+    if (!mp) throw erro(409, `O registro #${outroId} não é da mesma passagem (câmera, placa/faixa e ± ${config.triagemPassagemS} s).`);
+    if (!mp.pode_juntar) {
+      throw erro(409, mp.com ? `O registro #${outroId} está com ${mp.com} (${ESTADOS[mp.triagem]}). Espere ou peça para soltar.`
+        : `O registro #${outroId} já está "${ESTADOS[mp.triagem] || mp.triagem}" e não pode ser juntado.`);
+    }
+    const m = await one("SELECT id, nome FROM descarte_motivos WHERE nome LIKE 'Juntado a outro registro%' ORDER BY ativo DESC, id LIMIT 1");
+    const cat = new Map((await Enq.catalogo(true)).map((x) => [x.id, x]));
+    // se o principal ainda não tinha nada gravado, grava antes o padrão dele (senão o padrão some ao juntar)
+    await Enq.garantir(id, user).catch(() => {});
+    const trouxe = [];
+    for (const enqId of mp.enquadramentos) {
+      const r = await q("INSERT IGNORE INTO evento_enquadramentos (evento_id, enquadramento_id, origem, de_evento_id, usuario_id) VALUES (?,?, 'juntado', ?, ?)", [id, enqId, outroId, user.id]);
+      if (r.affectedRows) trouxe.push(Enq.rotulo(cat.get(enqId)));
+    }
+    await mudar(outroId, { de: ['pendente', 'fila', 'validado'], para: 'descartado', user,
+      set: { triagem_usuario_id: null, triagem_origem: null, status_validacao: 'descartado', status_prf: 'na', descarte_motivo_id: m?.id || null, descarte_obs: `Juntado ao #${id}`, juntado_a: id },
+      acao: 'Juntado', detalhe: `Mesma passagem: juntado ao registro #${id}`, motivo: m?.nome || 'Juntado a outro registro (mesma passagem)' });
+    await q('UPDATE eventos SET juntado_a=? WHERE juntado_a=?', [id, outroId]); // o que estava juntado ao outro passa para este
+    await log(id, user, 'Juntou registro', `#${outroId} (${mp.analitico}, ${mp.dif_s >= 0 ? '+' : ''}${String(mp.dif_s).replace('.', ',')} s)${trouxe.length ? ` · trouxe ${trouxe.join(', ')}` : ' · sem enquadramento novo'}`);
+    await distribuirInterno();
+  }).then(() => { avisar(); return Enq.estado(id, user); });
 }
 
 /** Passivo: descarta vários de uma vez com o mesmo motivo (só os que estão pendentes, sem ninguém com eles). */

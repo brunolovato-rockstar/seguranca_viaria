@@ -127,7 +127,8 @@ O menu e a API seguem o perfil de cada usuário. As regras completas ficam em [d
 | Passivo e revisão, tela cheia | §5, §5.2 |
 | **Conferência do veículo pelo cadastro da placa** (Denatran via PTX Plate Gateway): divergências, não encontrado, restrições, configuração e teste | §5.1 |
 | Pop-up do registro: cabe na tela; **Triar agora** (T); borda âmbar quando outro usuário está com o registro | §5.3 |
-| Descarte, lotes e API da PRF (v1.3) | §6–7 |
+| **Enquadramentos** (mais de um por registro, padrão por analítico, velocidade pela faixa de excesso, lista da PRF) e **mesma passagem** (±5 s na mesma câmera, juntar) | §5.4 |
+| Descarte, lotes e API da PRF (v1.4: enquadramentos e registros juntados) | §6–7 |
 | Prazo de 25 dias e alertas | §8 |
 | Trilha (`evento_log`), métricas do Painel e **exportar as decisões em Excel** | §9–9.1 |
 | **Ajustar imagem** (por foto, só na tela) e **ocultar área** (motorista), com envio borrado à PRF | §10 |

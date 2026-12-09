@@ -148,6 +148,8 @@ CREATE TABLE IF NOT EXISTS eventos (
   descarte_motivo_id INT UNSIGNED NULL,
   descarte_obs     VARCHAR(300) NULL,
   lote_id          INT UNSIGNED NULL,
+  juntado_a        BIGINT UNSIGNED NULL,           -- mesma passagem: este registro foi juntado ao registro indicado
+  enq_definido     TINYINT(1)   NOT NULL DEFAULT 0, -- o agente mexeu no enquadramento (vale o gravado, mesmo vazio)
   INDEX ix_ev_triagem (triagem, ocorrido_em),
   INDEX ix_ev_lote (lote_id),
   INDEX ix_ev_data (ocorrido_em),
@@ -471,4 +473,41 @@ CREATE TABLE IF NOT EXISTS sessoes (
   motivo       VARCHAR(160) NULL,
   INDEX ix_sessao_usuario (usuario_id, encerrada_em),
   CONSTRAINT fk_sessao_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Enquadramentos (artigos do CTB / códigos de infração da PRF). Um registro pode ter mais de um enquadramento
+-- (ex.: sem cinto + celular na mesma foto). Lista mantida em Triagem → Regras e motivos → Enquadramentos.
+CREATE TABLE IF NOT EXISTS enquadramentos (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  ref         VARCHAR(40)  NULL UNIQUE,            -- identificador da carga inicial (não muda)
+  codigo      VARCHAR(20)  NULL,                   -- código da infração (RENAINF/PRF), quando a PRF passar a lista
+  artigo      VARCHAR(60)  NOT NULL,               -- ex.: Art. 167
+  descricao   VARCHAR(300) NOT NULL,
+  gravidade   ENUM('leve','media','grave','gravissima') NULL,
+  ativo       TINYINT(1)   NOT NULL DEFAULT 1,
+  ordem       INT          NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Quais enquadramentos cada analítico sugere; padrao=1 já vem marcado. regra (opcional): {"excesso_min":20,"excesso_max":50} em %
+CREATE TABLE IF NOT EXISTS analitico_enquadramentos (
+  chave             VARCHAR(30)  NOT NULL,
+  enquadramento_id  INT UNSIGNED NOT NULL,
+  padrao            TINYINT(1)   NOT NULL DEFAULT 0,
+  regra             JSON         NULL,
+  PRIMARY KEY (chave, enquadramento_id),
+  CONSTRAINT fk_ae_analitico FOREIGN KEY (chave) REFERENCES analiticos(chave) ON DELETE CASCADE,
+  CONSTRAINT fk_ae_enq FOREIGN KEY (enquadramento_id) REFERENCES enquadramentos(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Enquadramentos de cada registro (confirmados pelo agente na triagem/revisão)
+CREATE TABLE IF NOT EXISTS evento_enquadramentos (
+  evento_id         BIGINT UNSIGNED NOT NULL,
+  enquadramento_id  INT UNSIGNED    NOT NULL,
+  origem            ENUM('analitico','agente','juntado') NOT NULL DEFAULT 'agente',
+  de_evento_id      BIGINT UNSIGNED NULL,          -- origem 'juntado': registro da mesma passagem que trouxe este enquadramento
+  usuario_id        INT UNSIGNED    NULL,
+  criado_em         DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (evento_id, enquadramento_id),
+  CONSTRAINT fk_ee_evento FOREIGN KEY (evento_id) REFERENCES eventos(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ee_enq FOREIGN KEY (enquadramento_id) REFERENCES enquadramentos(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

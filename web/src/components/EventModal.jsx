@@ -7,6 +7,7 @@ import { bus, useApp } from '../App.jsx';
 import ImageZoom, { ZoomBox, useZoom } from './ImageZoom.jsx';
 import { AN_ICON, Icon, Plate, PrfBadge, TriBadge, fmtD, fmtDT, fmtT, groupOf } from '../ui.jsx';
 import { ConferenciaVeiculo, PrazoChip } from './Triagem.jsx';
+import Enquadramento from './Enquadramento.jsx';
 
 const PLACA_RX = /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/;
 const MOTIVOS = ['Leitura OCR incorreta', 'Placa não lida pela câmera', 'Caractere ilegível', 'Outro'];
@@ -33,12 +34,13 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
   const [edit, setEdit] = useState(null); // { placa, motivo, erro }
   const [zoom, setZoom] = useState(null); // índice da foto aberta no visualizador
   const [verVideo, setVerVideo] = useState(false);
+  const [enqRes, setEnqRes] = useState(null); // resumo do enquadramento para o cabeçalho
   const [quadro, setQuadro] = useState(null); // quadro do vídeo aberto em tela cheia
   const clipe = useRef(null);                  // controles do vídeo (play, quadro a quadro, capturar)
 
   useEffect(() => { setCur(id); }, [id]);
   const load = useCallback(() => api(`/eventos/${cur}`).then(setEv).catch((e) => toast(e.message, 'bad')), [cur, toast]);
-  useEffect(() => { setEv(null); setEdit(null); setZoom(null); setQuadro(null); setVerVideo(false); load(); }, [load]);
+  useEffect(() => { setEv(null); setEdit(null); setZoom(null); setQuadro(null); setVerVideo(false); setEnqRes(null); load(); }, [load]);
   // o clipe fica pronto alguns segundos depois da infração: atualiza quando chegar
   useEffect(() => {
     const on = (e) => { if (e.detail?.evento_id === cur) load(); };
@@ -233,7 +235,17 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
             <>
               <div className="dt-head" style={{ '--gc': g.c, '--gbg': g.bg }}>
                 <div className="dt-ic"><Icon n={AN_ICON[ev.chave]} /></div>
-                <div className="dt-tt"><small>{g.n}</small><h2>{ev.analitico_nome || ev.codigo_origem}</h2><p>{vm ? <>Calculado no servidor · trecho {vm.trecho_nome}</> : <>{ev.origem === 'itscam' ? 'Leitura de placa' : <>Código da câmera: <span className="mono">{ev.codigo_origem}</span></>} · origem {ev.origem === 'itscam' ? 'ITSCAM (Cliente REST)' : ev.origem === 'itsapi' ? 'push da câmera' : 'API HTTP'}</>}{importado && <> · <span className="tag-imp">importado do teste (#{importado.id})</span></>}</p></div>
+                <div className="dt-tt"><small>{g.n}</small><h2>{ev.analitico_nome || ev.codigo_origem}</h2>
+                  {enqRes && (enqRes.itens.length > 0 || enqRes.passagem > 0 || enqRes.juntado_a || (enqRes.edit && !enqRes.itens.length)) && (
+                    <div className="dt-enq" onClick={() => document.querySelector('.enq')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })} title="Enquadramento (clique para ir ao quadro)">
+                      <Icon n="lei" />
+                      {enqRes.itens.map((x) => <span key={x.id} className={`dt-enq-c g-${x.gravidade || 'na'}`}>{x.codigo ? `${x.codigo} · ` : ''}{x.artigo.replace('parágrafo único', 'p. único')}</span>)}
+                      {!enqRes.itens.length && !enqRes.juntado_a && <span className="dt-enq-c vazio">sem enquadramento</span>}
+                      {enqRes.juntados > 0 && <span className="dt-enq-j">+{enqRes.juntados} juntado{enqRes.juntados > 1 ? 's' : ''}</span>}
+                      {enqRes.passagem > 0 && <span className="dt-enq-p"><Icon n="juntar" />{enqRes.passagem} na mesma passagem</span>}
+                      {enqRes.juntado_a && <span className="dt-enq-p">juntado ao #{enqRes.juntado_a}</span>}
+                    </div>
+                  )}<p>{vm ? <>Calculado no servidor · trecho {vm.trecho_nome}</> : <>{ev.origem === 'itscam' ? 'Leitura de placa' : <>Código da câmera: <span className="mono">{ev.codigo_origem}</span></>} · origem {ev.origem === 'itscam' ? 'ITSCAM (Cliente REST)' : ev.origem === 'itsapi' ? 'push da câmera' : 'API HTTP'}</>}{importado && <> · <span className="tag-imp">importado do teste (#{importado.id})</span></>}</p></div>
                 <div className="dt-r"><div><b>#{ev.id}</b>{fmtDT(ev.ocorrido_em)}{pos >= 0 && !embutido && <div>{pos + 1} de {ids.length}</div>}
                   {ev.analitico_infracao && triagemAtiva && ev.triagem !== 'aprovado' && ev.triagem !== 'descartado' && <div style={{ marginTop: 4 }}><PrazoChip ocorrido={ev.ocorrido_em} /></div>}</div>
                   {!embutido && <button className="btn icon" onClick={onClose} aria-label="Fechar">✕</button>}</div>
@@ -350,6 +362,9 @@ export default function EventModal({ id, ids = [], onClose, onChange, embutido =
                 </div>
                 <ConferenciaVeiculo ev={ev} vm={vm} />
               </div>
+              {triagemAtiva && ev.analitico_infracao && ev.triagem && ev.triagem !== 'na' && (
+                <Enquadramento ev={ev} onResumo={setEnqRes} onMudou={() => { load(); onChange?.(ev); }} onAbrir={(i) => i && setCur(i)} />
+              )}
               <div className="dt-log">
                 <button className="dt-log-h" onClick={() => setShowLog(!showLog)}><Icon n="history" />Histórico de alterações<span className="cnt">{ev.log?.length || 0}</span><Icon n="down" style={{ marginLeft: 'auto', transform: showLog ? 'rotate(180deg)' : 'none' }} /></button>
                 {showLog && (
