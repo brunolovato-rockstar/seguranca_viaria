@@ -206,9 +206,10 @@ Na triagem, o veículo da foto tem que ser o da placa lida. A coluna à direita 
 | Guardar cada consulta por | 24 h | A mesma placa não vai de novo à base nesse tempo, porque a consulta pode ser cobrada. Erros (401, 429, 503, sem resposta) não ficam guardados. Mudar o endereço, a chave ou o caminho limpa o que estava guardado |
 | Tempo máximo de espera | 8 s | — |
 
-- **Testar a consulta:** fica no fim do grupo. Consulta uma placa sem cache e mostra o HTTP, o tempo, a URL chamada e os dados que a triagem vai receber.
+- **Testar a consulta:** fica no fim do grupo. Consulta uma placa sem cache e mostra o HTTP, o tempo, a URL chamada e os dados que a triagem vai receber. Também mostra o que o gateway informa nos cabeçalhos: consultas restantes no mês e quando a cota renova (`X-RateLimit-*`), se veio do cache dele (`X-Cache`) e o tempo no serviço (`X-Response-Time-Ms`).
+- **Instabilidade da base:** com 502, 503 ou 504 o sistema tenta mais uma vez depois de 1,5 s. Se continuar, mostra "Base de consulta fora do ar no momento". O 503 "One of our services is temporarily unavailable" vem da base de origem do gateway, não do endereço nem da chave. Com 429 ou 403 de IP bloqueado, o aviso traz o `Retry-After`.
 - **Erros que aparecem na tela:**
-  - chave recusada (401/403), com "confira a chave em Configurações";
+  - chave recusada (401), com "confira a chave e como enviá-la em Configurações", e acesso negado ou IP bloqueado (403);
   - limite de consultas (429);
   - base fora do ar ou sem resposta.
 - **Rotas internas:** `GET /api/triagem/veiculo/:placa`, para quem tem Registros ou qualquer tela de triagem, e `POST /api/sistema/configuracoes/cadastro/testar {placa}`, para quem tem Configurações · agir.

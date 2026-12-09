@@ -125,10 +125,17 @@ function TesteCadastro({ ativo }) {
         {r && (
           <div className={`cfg-teste ${r.ok && d?.encontrado !== false ? 'ok' : r.ok ? 'warn' : 'bad'}`}>
             <div>{r.status ? `HTTP ${r.status}` : 'Sem resposta'}{r.ms != null && ` · ${r.ms} ms`}{r.url && <span className="mono"> · {r.url}</span>}</div>
+            {r.info && (r.info.restantes != null || r.info.cache) && (
+              <div className="cfg-teste-info">
+                {r.info.restantes != null && <span>Consultas restantes no mês: <b>{r.info.restantes.toLocaleString('pt-BR')}</b>{r.info.cota != null && ` de ${r.info.cota.toLocaleString('pt-BR')}`}{r.info.renova_em && ` · renova em ${new Date(r.info.renova_em).toLocaleDateString('pt-BR')}`}</span>}
+                {r.info.cache && <span>Cache do serviço: {r.info.cache === 'HIT' ? 'sim (não consumiu da base de origem)' : 'não (veio da base de origem)'}</span>}
+                {r.info.ms_servidor != null && <span>Tempo no serviço: {r.info.ms_servidor} ms</span>}
+              </div>
+            )}
             {!r.ok ? <div><b>{d?.motivo || r.motivo}</b></div>
               : d?.encontrado === false ? <div><b>{d.motivo}</b></div>
                 : <div className="cfg-teste-d">
-                    <span><small>Tipo</small>{d.tipo || '—'}</span><span><small>Marca / modelo</small>{d.marca_modelo || '—'}</span><span><small>Cor</small>{d.cor || '—'}</span>
+                    <span><small>Tipo</small>{d.tipo || '—'}{d.sub_segmento && <em className="muted"> · {d.sub_segmento}</em>}</span><span><small>Marca / modelo</small>{d.marca_modelo || '—'}</span><span><small>Cor</small>{d.cor || '—'}</span>
                     <span><small>Ano</small>{[d.ano, d.ano_modelo].filter(Boolean).join('/') || '—'}</span><span><small>Município</small>{[d.municipio, d.uf].filter(Boolean).join('/') || '—'}</span>
                     <span><small>Situação</small>{d.situacao || '—'}</span><span><small>Restrições</small>{d.restricoes?.length ? d.restricoes.join(' · ') : 'nenhuma'}</span>
                   </div>}

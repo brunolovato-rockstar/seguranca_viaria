@@ -286,7 +286,7 @@ export function ConferenciaVeiculo({ ev, vm }) {
             const ok = c ? bate(campo, d, k) : null;
             return (
               <tr key={nome} className={ok === false ? 'diverge' : ''}>
-                <th>{nome}</th><td>{d || <span className="muted">—</span>}</td><td>{c ? (k || <span className="muted">—</span>) : <span className="muted">—</span>}</td>
+                <th>{nome}</th><td>{d || <span className="muted">—</span>}</td><td>{c ? (k || <span className="muted">—</span>) : <span className="muted">—</span>}{campo === 'tipo' && c?.sub_segmento && <small className="tri-sub">{c.sub_segmento}</small>}</td>
                 <td>{ok === true ? <Icon n="check" className="i ok" /> : ok === false ? <Icon n="x" className="i bad" /> : null}</td>
               </tr>
             );

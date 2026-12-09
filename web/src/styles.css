@@ -1710,3 +1710,5 @@ tr.inativo td { opacity: .55; }
 .tri-restr { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .tri-restr span { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: var(--mute-bg); color: var(--muted); font-weight: 600; }
 .tri-restr span.grave { background: var(--bad-bg); color: var(--bad); }
 .tri-veic-qd { display: block; margin-top: 4px; font-size: 11px; color: var(--dim); }
+.cfg-teste-info { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); }
+.tri-sub { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }

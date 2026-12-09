@@ -61,31 +61,48 @@ async function consultarNaBase(placa) {
   const { url, headers } = montarPedido(placa);
   const t0 = Date.now();
   let r;
-  try {
-    r = await fetch(url, { headers, signal: AbortSignal.timeout(config.cadastroTimeoutS * 1000) });
-  } catch (e) {
-    const motivo = e.name === 'TimeoutError' ? `sem resposta em ${config.cadastroTimeoutS} s` : (e.cause?.code || e.message);
-    return { ms: Date.now() - t0, status: null, guardar: false, dados: { disponivel: false, motivo: `Cadastro indisponível (${motivo})` } };
+  // 502/503/504 = a base de origem do gateway caiu por um instante: tenta mais uma vez depois de 1,5 s
+  for (let tentativa = 1; tentativa <= 2; tentativa++) {
+    try {
+      r = await fetch(url, { headers, signal: AbortSignal.timeout(config.cadastroTimeoutS * 1000) });
+    } catch (e) {
+      const motivo = e.name === 'TimeoutError' ? `sem resposta em ${config.cadastroTimeoutS} s` : (e.cause?.code || e.message);
+      return { ms: Date.now() - t0, status: null, guardar: false, dados: { disponivel: false, motivo: `Cadastro indisponível (${motivo})` } };
+    }
+    if (![502, 503, 504].includes(r.status) || tentativa === 2) break;
+    await r.arrayBuffer().catch(() => {});
+    await new Promise((ok) => setTimeout(ok, 1500));
   }
   const ms = Date.now() - t0;
   const fonte = config.cadastroFonte || 'Cadastro';
   const cacheHit = r.headers.get('x-cache');
+  // cabeçalhos informativos do gateway (cota do mês, cache, tempo no servidor)
+  const h = (k) => r.headers.get(k);
+  const info = { cache: cacheHit || null, cota: h('x-ratelimit-limit') ? Number(h('x-ratelimit-limit')) : null,
+    restantes: h('x-ratelimit-remaining') ? Number(h('x-ratelimit-remaining')) : null,
+    renova_em: h('x-ratelimit-reset') ? new Date(Number(h('x-ratelimit-reset')) * 1000) : null,
+    ms_servidor: h('x-response-time-ms') ? Number(h('x-response-time-ms')) : null, retry_after_s: h('retry-after') ? Number(h('retry-after')) : null };
   let corpo = null;
   try { corpo = await r.json(); } catch { /* sem JSON */ }
   const det = corpo?.detail || corpo?.title || corpo?.mensagemRetorno || corpo?.erro || '';
-  if (r.status === 404) return { ms, status: 404, guardar: true, dados: { disponivel: true, encontrado: false, fonte, placa, motivo: `Placa não encontrada na base ${fonte}` } };
-  if (r.status === 401 || r.status === 403) return { ms, status: r.status, guardar: false, dados: { disponivel: false, motivo: `A base recusou a chave de acesso (${r.status}). Confira a chave em Configurações` } };
-  if (r.status === 429) return { ms, status: 429, guardar: false, dados: { disponivel: false, motivo: 'Limite de consultas da base atingido; tente de novo em instantes' } };
-  if (r.status === 400) return { ms, status: 400, guardar: false, dados: { disponivel: false, motivo: `A base não aceitou a placa${det ? ` (${String(det).slice(0, 120)})` : ''}` } };
-  if (!r.ok) return { ms, status: r.status, guardar: false, dados: { disponivel: false, motivo: `Cadastro respondeu ${r.status}${det ? ` (${String(det).slice(0, 120)})` : ''}` } };
+  const res = (status, guardar, dados) => ({ ms, status, guardar, info, dados });
+  const espera = info.retry_after_s ? ` (de novo em ${info.retry_after_s} s)` : '';
+  if (r.status === 404) return res(404, true, { disponivel: true, encontrado: false, fonte, placa, motivo: `Placa não encontrada na base ${fonte}` });
+  if (r.status === 401) return res(401, false, { disponivel: false, motivo: 'A base recusou a chave de acesso (401). Confira a chave e "Como enviar a chave" em Configurações' });
+  if (r.status === 403) return res(403, false, { disponivel: false, motivo: info.retry_after_s ? `A base bloqueou o IP deste servidor por um tempo (403)${espera}` : 'A base negou o acesso (403): a chave não tem permissão para esta consulta' });
+  if (r.status === 429) return res(429, false, { disponivel: false, motivo: `Limite de consultas da base atingido${espera}` });
+  if (r.status === 400) return res(400, false, { disponivel: false, motivo: `A base não aceitou a placa${det ? ` (${String(det).slice(0, 120)})` : ''}` });
+  if ([502, 503, 504].includes(r.status)) return res(r.status, false, { disponivel: false, motivo: `Base de consulta fora do ar no momento (${r.status}${det ? `: ${String(det).slice(0, 90)}` : ''}). O serviço respondeu, mas a base de origem dele está indisponível; tente de novo mais tarde` });
+  if (!r.ok) return res(r.status, false, { disponivel: false, motivo: `Cadastro respondeu ${r.status}${det ? ` (${String(det).slice(0, 120)})` : ''}` });
   const n = normalizar(corpo, placa);
   // 200 sem nenhum dado do veículo = placa sem cadastro (algumas bases respondem assim em vez de 404)
   if (!n.marca_modelo && !n.cor && !n.tipo && !n.ano) {
-    return { ms, status: 200, guardar: true, dados: { disponivel: true, encontrado: false, fonte, placa, motivo: txt(corpo?.mensagemRetorno) || `Placa não encontrada na base ${fonte}` } };
+    return res(200, true, { disponivel: true, encontrado: false, fonte, placa, motivo: txt(corpo?.mensagemRetorno) || `Placa não encontrada na base ${fonte}` });
   }
-  return { ms, status: 200, guardar: true, dados: { disponivel: true, encontrado: true, fonte, ...n, cache_base: cacheHit === 'HIT' } };
+  return res(200, true, { disponivel: true, encontrado: true, fonte, ...n, sub_segmento: txt(v0(corpo).sub_segmento), cache_base: cacheHit === 'HIT' });
 }
 
+const v0 = (j) => j?.veiculo || j?.dados || j || {};
 const formatoPlaca = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const valida = (p) => /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(p);
 
@@ -111,5 +128,5 @@ export async function testarConsulta(placaBruta) {
   if (!config.cadastroUrl) return { ok: false, motivo: 'Preencha o endereço do serviço' };
   const { url } = montarPedido(placa);
   const r = await consultarNaBase(placa);
-  return { ok: r.dados.disponivel, status: r.status, ms: r.ms, url: url.replace(/token=[^&]+/, 'token=…'), dados: r.dados };
+  return { ok: r.dados.disponivel, status: r.status, ms: r.ms, url: url.replace(/token=[^&]+/, 'token=…'), info: r.info || null, dados: r.dados };
 }
