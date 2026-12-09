@@ -1835,3 +1835,6 @@ tr.inativo td { opacity: .55; }
 .dt-enq-p { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 3px; background: var(--warn); color: #fff; }
 .dt-enq-p .i { width: 13px; height: 13px; }
 .enq-vin-it .chk input { margin-right: 6px; }
+
+.enq-mp-ok { margin: 0 10px 10px; padding: 7px 10px; border-radius: 5px; display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--muted); background: var(--ok-bg); border: 1px dashed color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.enq-mp-ok .i { width: 15px; height: 15px; color: var(--ok); flex: none; }

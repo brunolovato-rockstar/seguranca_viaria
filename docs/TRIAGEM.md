@@ -283,6 +283,7 @@ flowchart LR
 **Mesma passagem** (regra `triagemPassagemS`, padrão ±5 s):
 
 - **O que conta:** outros registros de infração da **mesma câmera**, até ±5 s, com a **mesma placa**. Se um dos dois não tem placa, vale a **mesma faixa**.
+- **Sem outro registro na janela:** o quadro mostra, em verde, "Nenhuma outra infração deste veículo nesta câmera em ±5 s: só esta passagem gerou infração".
 - **Na tela:** o quadro mostra a lista em âmbar, com foto, horário, diferença em segundos e enquadramentos. O cabeçalho ganha o aviso "N na mesma passagem". Se um enquadramento marcado aqui também está num registro da passagem ainda não juntado, aparece o alerta "Junte para não enviar em dobro".
 - **Juntar** (`POST /api/triagem/:id/juntar {outro}`): o sistema só sugere; o agente confirma.
   - Só quem está com o registro pode juntar. O outro precisa estar livre (passivo, fila ou aguardando revisão). Com outra pessoa, aparece "com fulano" e não junta.

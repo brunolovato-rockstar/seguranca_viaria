@@ -137,6 +137,9 @@ export default function Enquadramento({ ev, onMudou, onAbrir, onResumo }) {
         <div className="enq-aviso dobro"><Icon n="alert" /><span><b>{dobro.map(rotuloEnq).join(', ')}</b> também {dobro.length > 1 ? 'estão' : 'está'} em outro registro desta passagem. Junte para não enviar em dobro à PRF.</span></div>
       )}
 
+      {d.mesma_passagem.length === 0 && d.janela_s > 0 && !d.juntado_a && (
+        <div className="enq-mp-ok"><Icon n="check" /><span>Nenhuma outra infração deste veículo nesta câmera em ±{d.janela_s} s: só esta passagem gerou infração.</span></div>
+      )}
       {(d.mesma_passagem.length > 0) && (
         <div className="enq-mp">
           <div className="enq-mp-h"><Icon n="juntar" /><b>Mesma passagem</b><span>{d.mesma_passagem.length} registro{d.mesma_passagem.length > 1 ? 's' : ''} da mesma câmera em ±{d.janela_s} s</span></div>
