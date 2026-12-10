@@ -257,14 +257,18 @@ const RESTR_GRAVE = /roubo|furto|judicial|renajud|bloque|apreens|administrativ|c
 
 /** Placa + tabela "Câmera × Cadastro": na triagem o veículo da foto tem que ser o da placa. Corrigir a placa consulta de novo. */
 export function ConferenciaVeiculo({ ev, vm }) {
+  const { triagem } = useApp();
+  // consulta da placa (Denatran) desligada em Configurações: mostra só o que a câmera viu, sem consultar
+  const consultaLigada = triagem?.regras?.cadastro !== false;
   const [cad, setCad] = useState(null);
   useEffect(() => {
     setCad(null);
-    if (!ev?.placa) return undefined;
+    if (!ev?.placa || !consultaLigada) return undefined;
     let vivo = true;
     api(`/triagem/veiculo/${encodeURIComponent(ev.placa)}`).then((r) => vivo && setCad(r)).catch((e) => vivo && setCad({ disponivel: false, motivo: e.message }));
     return () => { vivo = false; };
-  }, [ev?.placa]);
+  }, [ev?.placa, consultaLigada]);
+  const semCadastro = !consultaLigada || cad?.desligado;
   const naoEncontrado = cad?.disponivel && cad.encontrado === false;
   const c = cad?.disponivel && cad.encontrado !== false ? cad : null;
   const linhas = [
@@ -280,14 +284,15 @@ export function ConferenciaVeiculo({ ev, vm }) {
   return (
     <div className="tri-veic">
       <table>
-        <thead><tr><th /><th>Câmera</th><th>{naoEncontrado ? <span className="tri-nf">Cadastro: não encontrado</span> : <>Cadastro{c?.fonte ? ` (${c.fonte})` : ''}</>}</th><th /></tr></thead>
+        <thead><tr><th /><th>Câmera</th>{!semCadastro && <><th>{naoEncontrado ? <span className="tri-nf">Cadastro: não encontrado</span> : <>Cadastro{c?.fonte ? ` (${c.fonte})` : ''}</>}</th><th /></>}</tr></thead>
         <tbody>
           {linhas.map(([nome, d, k, campo]) => {
             const ok = c ? bate(campo, d, k) : null;
             return (
               <tr key={nome} className={ok === false ? 'diverge' : ''}>
-                <th>{nome}</th><td>{d || <span className="muted">—</span>}</td><td>{c ? (k || <span className="muted">—</span>) : <span className="muted">—</span>}{campo === 'tipo' && c?.sub_segmento && <small className="tri-sub">{c.sub_segmento}</small>}</td>
-                <td>{ok === true ? <Icon n="check" className="i ok" /> : ok === false ? <Icon n="x" className="i bad" /> : null}</td>
+                <th>{nome}</th><td>{d || <span className="muted">—</span>}</td>
+                {!semCadastro && <><td>{c ? (k || <span className="muted">—</span>) : <span className="muted">—</span>}{campo === 'tipo' && c?.sub_segmento && <small className="tri-sub">{c.sub_segmento}</small>}</td>
+                <td>{ok === true ? <Icon n="check" className="i ok" /> : ok === false ? <Icon n="x" className="i bad" /> : null}</td></>}
               </tr>
             );
           })}
@@ -296,10 +301,11 @@ export function ConferenciaVeiculo({ ev, vm }) {
             <tr className={alertaSit ? 'diverge' : ''}><th>Situação</th><td className="muted">—</td>
               <td>{c.situacao || '—'}{c.restricoes?.length > 0 && <div className="tri-restr">{c.restricoes.map((r) => <span key={r} className={RESTR_GRAVE.test(sem(r)) ? 'grave' : ''}>{r}</span>)}</div>}</td><td>{alertaSit ? <Icon n="alert" className="i bad" /> : null}</td></tr>
           )}
-          {vel && <tr><th>Velocidade</th><td>{vel}</td><td /><td /></tr>}
+          {vel && <tr><th>Velocidade</th><td>{vel}</td>{!semCadastro && <><td /><td /></>}</tr>}
         </tbody>
       </table>
-      {!ev.placa ? <div className="tri-veic-nota">Placa não lida: informe a placa para conferir o veículo.</div>
+      {semCadastro ? null
+        : !ev.placa ? <div className="tri-veic-nota">Placa não lida: informe a placa para conferir o veículo.</div>
         : !cad ? <div className="tri-veic-nota">Consultando o cadastro de {ev.placa}…</div>
           : naoEncontrado ? <div className="tri-veic-nota bad"><Icon n="x" /><span><b>{ev.placa} não encontrada na base {cad.fonte}.</b> Confira se o OCR leu certo: se errou, corrija a placa (consulta de novo); se a placa é essa mesmo, decida pela imagem.</span></div>
             : !c ? <div className="tri-veic-nota"><Icon n="info" /><span>{cad.motivo || 'Cadastro indisponível'}. Confira o veículo pela imagem.</span></div>

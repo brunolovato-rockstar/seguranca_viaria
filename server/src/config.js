@@ -40,7 +40,7 @@ export const config = {
   sessaoUnica: process.env.SESSAO_UNICA === '1',
   sessaoInativaMin: Math.min(240, Math.max(2, Number(process.env.SESSAO_INATIVA_MIN || 5))),
   // consulta do veículo pela placa (cadastro / Denatran) — também muda em Configurações → Consulta do veículo
-  cadastroAtivo: process.env.CADASTRO_VEICULO_ATIVO ? process.env.CADASTRO_VEICULO_ATIVO !== '0' : !!process.env.CADASTRO_VEICULO_URL,
+  cadastroAtivo: process.env.CADASTRO_VEICULO_ATIVO === '1', // consulta do veículo pela placa (Denatran): desligada por padrão; liga em Configurações
   cadastroUrl: (process.env.CADASTRO_VEICULO_URL || '').trim(),
   cadastroCaminho: (process.env.CADASTRO_VEICULO_CAMINHO || '/api/v1/plates/{placa}').trim(),
   cadastroChave: process.env.CADASTRO_VEICULO_TOKEN || '',

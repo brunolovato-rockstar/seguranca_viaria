@@ -36,8 +36,8 @@ export const DEFS = [
     desc: 'Usada para mostrar o % de uso da rede no topo. 0 = não mostrar.' },
 
   { grupo: 'cadastro', chave: 'cadastroAtivo', tipo: 'bool', nome: 'Consultar o cadastro do veículo pela placa',
-    desc: 'Na triagem, o painel do registro mostra o que a base diz da placa (tipo, marca/modelo, cor, ano, município, situação e restrições) ao lado do que a câmera viu, e marca as divergências. Corrigir a placa consulta de novo.',
-    aplicar: async () => (await import('./cadastroVeiculo.js')).limparCacheCadastro() },
+    desc: 'Ligada, a triagem mostra o que a base diz da placa (tipo, marca/modelo, cor, ano, município, situação e restrições) ao lado do que a câmera viu, e marca as divergências. Corrigir a placa consulta de novo. Desligada (padrão), a triagem mostra só o que a câmera viu e nenhuma consulta é feita (o serviço é pago).',
+    aplicar: async () => { (await import('./cadastroVeiculo.js')).limparCacheCadastro(); (await import('./triagem.js')).avisar(); } },
   { grupo: 'cadastro', chave: 'cadastroUrl', tipo: 'texto', nome: 'Endereço do serviço', placeholder: 'https://servidor-da-api', depende: 'cadastroAtivo',
     desc: 'Endereço base da API de consulta (sem a placa).', validar: (v) => (!v || /^https?:\/\/[^\s]+$/i.test(v) ? v.replace(/\/+$/, '') : null),
     aplicar: async () => (await import('./cadastroVeiculo.js')).limparCacheCadastro() },

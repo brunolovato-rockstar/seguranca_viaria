@@ -108,8 +108,9 @@ const valida = (p) => /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(p);
 
 export async function consultarVeiculo(placaBruta) {
   const placa = formatoPlaca(placaBruta);
+  if (!config.cadastroAtivo) return { disponivel: false, desligado: true, motivo: 'Consulta ao cadastro desligada (Configurações → Consulta do veículo)' };
   if (!valida(placa)) return { disponivel: false, motivo: 'Placa em formato inválido' };
-  if (!config.cadastroAtivo) return { disponivel: false, motivo: 'Consulta ao cadastro desligada (Configurações → Consulta do veículo)' };
+  if (!config.cadastroAtivo) return { disponivel: false, desligado: true, motivo: 'Consulta ao cadastro desligada (Configurações → Consulta do veículo)' };
   if (!config.cadastroUrl) return { disponivel: false, motivo: 'Consulta ao cadastro ainda sem endereço (Configurações → Consulta do veículo)' };
   const c = cache.get(placa);
   if (c && config.cadastroCacheH > 0 && Date.now() - c.em < config.cadastroCacheH * 3600000) return { ...c.dados, consultado_em: new Date(c.em), do_cache: true };

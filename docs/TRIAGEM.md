@@ -181,7 +181,7 @@ Quando o lote fecha, o registro não muda de estado: ganha `status_prf = 'fila'`
 
 ### 5.1 Conferência do veículo (cadastro pela placa)
 
-Na triagem, o veículo da foto tem que ser o da placa lida. A coluna à direita do registro mostra a placa (com **Corrigir**) e a tabela **Câmera × Cadastro**, com o que a base (Denatran) tem para aquela placa:
+Na triagem, o veículo da foto tem que ser o da placa lida. A coluna à direita do registro mostra a placa (com **Corrigir**) e a tabela **Câmera × Cadastro**, com o que a base (Denatran) tem para aquela placa. A consulta é uma flag em Configurações, **desligada por padrão**; desligada, a tabela mostra só o que a câmera viu:
 
 | Linha | Câmera | Cadastro (PTX Plate Gateway v1) |
 | --- | --- | --- |
@@ -207,7 +207,7 @@ Na triagem, o veículo da foto tem que ser o da placa lida. A coluna à direita 
 
 | Item | Padrão | Observação |
 | --- | --- | --- |
-| Consultar o cadastro do veículo pela placa | ligado se o `.env` tiver URL | Desligado, a tela diz que a consulta está desligada e o agente confere pela imagem |
+| Consultar o cadastro do veículo pela placa | **desligado** (`CADASTRO_VEICULO_ATIVO=1` liga) | Desligado, a tabela mostra só a coluna **Câmera**, sem aviso e sem consulta: o serviço é pago. Ligado, aparece a coluna Cadastro com as divergências. Muda na hora, sem recarregar a triagem |
 | Endereço do serviço | — | Só o endereço base, como `https://servidor` |
 | Caminho da consulta | `/api/v1/plates/{placa}` | `{placa}` vira a placa |
 | Chave de acesso (token) | — | Guardada **criptografada** no banco (AES-256-GCM, a mesma das senhas das câmeras). A tela só mostra o final, e a chave nunca aparece no log |
