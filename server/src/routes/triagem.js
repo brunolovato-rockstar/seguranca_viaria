@@ -162,16 +162,20 @@ triagemRouter.get('/lotes', exige('triagem_lotes'), envolve(async (req, res) => 
   if (req.query.chave) { w.push('l.chave=?'); p.push(req.query.chave); }
   const rows = await q(`SELECT l.*, DATE_FORMAT(l.dia, '%Y-%m-%d') dia, a.nome analitico_nome, a.grupo analitico_grupo,
       (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.status_prf='enviado') coletados,
-      (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem='aprovado') registros
+      (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem='aprovado') aprovados,
+      (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem='descartado') descartados
     FROM lotes l LEFT JOIN analiticos a ON a.chave=l.chave WHERE ${w.join(' AND ')} ORDER BY l.dia DESC, l.status='aberto' DESC, l.id DESC LIMIT 500`, p);
-  res.json({ lotes: rows.map((r) => ({ ...r, coletados: Number(r.coletados), registros: Number(r.registros) })), dia_atual: T.loteDia(), hora: config.triagemLoteHora });
+  res.json({ lotes: rows.map((r) => ({ ...r, coletados: Number(r.coletados), aprovados: Number(r.aprovados), descartados: Number(r.descartados),
+    registros: Number(r.aprovados) + Number(r.descartados) })), dia_atual: T.loteDia(), hora: config.triagemLoteHora });
 }));
 
 triagemRouter.get('/lotes/:id(\\d+)', exige('triagem_lotes'), envolve(async (req, res) => {
   const l = await one("SELECT l.*, DATE_FORMAT(l.dia, '%Y-%m-%d') dia, a.nome analitico_nome, a.grupo analitico_grupo FROM lotes l LEFT JOIN analiticos a ON a.chave=l.chave WHERE l.id=?", [req.params.id]);
   if (!l) return res.status(404).json({ erro: 'Lote não encontrado.' });
-  const regs = await q(`SELECT e.id, e.ocorrido_em, e.placa, c.codigo camera_codigo, e.status_prf, e.triagem, u.usuario validado_por, r.usuario revisado_por, e.validado_em, e.revisado_em
+  const regs = await q(`SELECT e.id, e.ocorrido_em, e.placa, c.codigo camera_codigo, e.status_prf, e.triagem, u.usuario validado_por, r.usuario revisado_por, e.validado_em, e.revisado_em,
+      dm.nome descarte_motivo, e.juntado_a
     FROM eventos e LEFT JOIN cameras c ON c.id=e.camera_id LEFT JOIN usuarios u ON u.id=e.validado_por LEFT JOIN usuarios r ON r.id=e.revisado_por
+    LEFT JOIN descarte_motivos dm ON dm.id=e.descarte_motivo_id
     WHERE e.lote_id=? ORDER BY e.ocorrido_em, e.id`, [l.id]);
   res.json({ ...l, registros: regs });
 }));

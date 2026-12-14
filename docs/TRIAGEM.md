@@ -329,30 +329,41 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-  [*] --> aberto: primeiro aprovado do tipo no dia
+  [*] --> aberto: primeira decisão do tipo no dia
   aberto --> liberado: rotina da noite (hora configurada) ou "Fechar agora"
   liberado --> coletado: PRF coletou todos os registros do lote
 ```
 
-- **Um lote aberto por tipo de infração e por dia.** O registro aprovado entra no lote aberto do seu tipo no "dia do lote".
-- **Dia do lote:** a partir da hora da rotina (padrão 23h), o que for aprovado já conta para o dia seguinte.
+- **Um lote aberto por tipo de infração e por dia.** O registro **aprovado ou descartado** entra no lote aberto do seu tipo no "dia do lote".
+  - Desde a 1.5 a PRF recebe também os descartados (com motivo, observação e `juntado_a`), para ter o retrato completo do que a câmera gerou.
+  - Juntar (mesma passagem) descarta o outro registro: ele também entra no lote, como descartado, apontando para o que ficou.
+  - Reabrir um descartado tira o registro do lote (se o lote ainda está aberto, a contagem cai). A nova decisão entra no lote do dia; se o lote antigo já tinha saído, vai como `reenvio`.
+  - Descartes de antes da 1.5 ficaram fora dos lotes (`status_prf = 'na'`) e não são entregues.
+- **Dia do lote:** a partir da hora da rotina (padrão 23h), o que for aprovado ou descartado já conta para o dia seguinte.
 - **Rotina da noite:** roda a cada minuto e fecha todo lote aberto de um dia que já passou.
   - Se o servidor estiver desligado na hora, fecha quando voltar.
 - **Fechar:** o lote fica `liberado`; os registros ganham `status_prf = 'fila'` e `prf_fila_em = agora`, e a API passa a entregá-los.
 - **Coletado:** quando todos os registros do lote foram entregues (`status_prf = 'enviado'`).
 - **Placa corrigida depois do envio** volta para a fila da API como reenvio, como antes. O lote continua `coletado`.
 
-### API da PRF (versão 1.4)
+### API da PRF (versão 1.5)
+
+- 1.5:
+  - **Aprovados e descartados.** Cada registro traz `situacao: 'aprovado' | 'descartado'`.
+  - O descartado traz `descarte: { motivo, observacao, juntado_a, descartado_por, descartado_em }` e `enquadramentos: []`; no aprovado `descarte` é `null`.
+  - **Só os dados por padrão.** Com "Enviar fotos e vídeo pela API da PRF" desligado (Sistema → Configurações → Integração PRF (API), `.env` `PRF_MIDIA=0`), os campos `imagens`, `video` e `video_infracao_s` não aparecem e as rotas de foto e vídeo respondem 403.
+  - Ligado, os aprovados voltam a trazer os links; os descartados nunca trazem mídia.
+  - `/status` informa `midia: true|false`; `/lotes` informa `aprovados` e `descartados` (e `registros` = soma).
 
 - Cada registro de `/api/prf/v1/registros` ganha:
   - `lote: { id, dia }`
   - `revisado_por` e `revisado_em`
-  - 1.4: `enquadramentos: [{ codigo, artigo, descricao, gravidade }]` (os confirmados na triagem; `codigo` fica `null` até a lista oficial ser carregada) e `registros_juntados: [ids]` (registros da mesma passagem juntados a este, que não são entregues)
+  - 1.4: `enquadramentos: [{ codigo, artigo, descricao, gravidade }]` (os confirmados na triagem; `codigo` fica `null` até a lista oficial ser carregada) e `registros_juntados: [ids]` (registros da mesma passagem juntados a este; desde a 1.5 eles também são entregues, como descartados com `descarte.juntado_a`)
 - Novas rotas:
   - `GET /api/prf/v1/lotes?dias=7`: lotes liberados e coletados, com quantidades.
   - `GET /api/prf/v1/lotes/:id`: os registros do lote. Coletar por aqui também marca os registros como entregues.
 - Quem coleta registro a registro (`/registros?desde=`) não precisa mudar nada.
-- O dicionário em PDF (`docs/Dicionario_Integracao_PRF_v1.2.pdf`) ainda está na 1.2: gerar a 1.4 com `docs/gerar_dicionario_prf.py` quando for enviar à PRF.
+- Dicionário em PDF: `docs/Dicionario_Integracao_PRF_v1.5.pdf` (gerado por `docs/gerar_dicionario_prf.py`; cópia em `web/public/docs/` para o botão da tela Integração PRF).
 
 ## 8. Prazo e alertas
 

@@ -1,10 +1,10 @@
-// Sistema → Integração PRF: a PRF busca as infrações validadas pela API /api/prf/v1 com um token gerado aqui.
+// Sistema → Integração PRF: a PRF busca os registros decididos na triagem (aprovados e descartados) pela API /api/prf/v1 com um token gerado aqui.
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../App.jsx';
 import { Head, Icon, copiarTexto, fmtDT } from '../ui.jsx';
 
-const DICIONARIO = '/docs/Dicionario_Integracao_PRF_v1.2.pdf';
+const DICIONARIO = '/docs/Dicionario_Integracao_PRF_v1.5.pdf';
 
 export default function IntegracaoPRF() {
   const { toast } = useApp();
@@ -37,7 +37,7 @@ export default function IntegracaoPRF() {
         <div className="panel kpi"><small>Aguardando coleta pela PRF</small><b style={{ color: f.na_fila ? 'var(--warn)' : undefined }}>{f.na_fila ?? '—'}</b></div>
         <div className="panel kpi"><small>Entregues hoje</small><b>{f.entregues_hoje ?? '—'}</b></div>
         <div className="panel kpi"><small>Entregues no total</small><b>{f.entregues ?? '—'}</b></div>
-        <div className="panel kpi"><small>Infrações aguardando validação</small><b>{f.aguardando_validacao ?? '—'}</b></div>
+        <div className="panel kpi"><small>No lote · aguardando fechar</small><b>{f.no_lote ?? '—'}</b></div>
       </div>
 
       <div className="panel int-como">
@@ -46,7 +46,10 @@ export default function IntegracaoPRF() {
           <ol>
             <li>Gere um token para a PRF (botão <b>Gerar token</b>) e envie por um canal seguro.</li>
             <li>A PRF consulta <code>GET {base}/registros</code> com o cabeçalho <code>Authorization: Bearer &lt;token&gt;</code>.</li>
-            <li>Vêm só as infrações <b>validadas por um agente</b>, da mais antiga para a mais nova. Para as próximas, a PRF repete a consulta com <code>desde=</code> o valor de <code>proximo</code>.</li>
+            <li>Vêm os registros <b>decididos na triagem</b>, os aprovados e os descartados (campo <code>situacao</code>; o descartado traz o motivo em <code>descarte</code>), quando o lote do dia fecha. Do mais antigo para o mais novo; para os próximos, a PRF repete a consulta com <code>desde=</code> o valor de <code>proximo</code>.</li>
+            <li>{d?.midia
+              ? <>Fotos e vídeo: <b>ligados</b>. Os aprovados trazem os links em <code>imagens</code> e <code>video</code>.</>
+              : <>Só os dados: <b>sem fotos e vídeo</b> (as rotas de mídia da API ficam fechadas). Para mudar: Sistema → Configurações → Integração PRF.</>}</li>
             <li>Se o agente corrigir a placa depois da entrega, o registro volta para a fila com o mesmo <code>id</code> e <code>reenvio: true</code>.</li>
           </ol>
           <div className="int-url">

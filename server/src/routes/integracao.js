@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { q, one } from '../db.js';
 import { exige } from '../auth.js';
 import { hashToken } from './prf.js';
+import { config } from '../config.js';
 
 export const integracaoRouter = express.Router();
 integracaoRouter.use(exige('integracao_prf', 'agir'));
@@ -14,14 +15,16 @@ integracaoRouter.get('/', async (req, res) => {
   const [fila] = await q(`SELECT
       SUM(e.status_prf='fila') AS na_fila,
       SUM(e.status_prf='enviado') AS entregues,
-      SUM(e.status_prf='aguardando') AS aguardando_validacao
+      SUM(e.status_prf='aguardando' AND e.triagem IN ('aprovado','descartado')) AS no_lote,
+      SUM(e.status_prf IN ('fila','enviado') AND e.status_validacao='descartado') AS descartados
     FROM eventos e JOIN analiticos a ON a.chave=e.chave AND a.infracao=1`);
   const hoje = await one("SELECT COUNT(DISTINCT evento_id) n FROM evento_log WHERE acao='Entregue à PRF' AND criado_em >= CURDATE()").catch(() => ({ n: null }));
   const log = await q(`SELECT l.id, l.em, l.ip, l.rota, l.qtd, l.status, l.ms, t.nome AS token
                          FROM api_log l LEFT JOIN api_tokens t ON t.id=l.token_id ORDER BY l.id DESC LIMIT 30`);
   res.json({
     tokens,
-    fila: { na_fila: Number(fila.na_fila || 0), entregues: Number(fila.entregues || 0), aguardando_validacao: Number(fila.aguardando_validacao || 0), entregues_hoje: hoje?.n == null ? null : Number(hoje.n) },
+    fila: { na_fila: Number(fila.na_fila || 0), entregues: Number(fila.entregues || 0), no_lote: Number(fila.no_lote || 0), descartados: Number(fila.descartados || 0), entregues_hoje: hoje?.n == null ? null : Number(hoje.n) },
+    midia: !!config.prfMidia,
     log,
   });
 });

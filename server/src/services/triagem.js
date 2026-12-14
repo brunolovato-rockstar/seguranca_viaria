@@ -9,7 +9,8 @@
 //   validado    1ª etapa feita, espera a revisão
 //   revisao     com um revisor (2ª etapa)
 //   aprovado    pronto: entra no lote do dia (lote_id) e vai para a PRF quando o lote fecha
-//   descartado  com motivo; não vai para a PRF; o supervisor pode reabrir (volta para pendente)
+//   descartado  com motivo; também entra no lote do dia e vai para a PRF (só os dados, com a situação e o motivo);
+//               o supervisor pode reabrir (volta para pendente e sai do lote)
 //
 // Toda mudança de estado passa por mudar(), uma de cada vez (o servidor é um processo só),
 // e grava uma linha em evento_log com quem, quando, de → para, motivo e o tempo no estado anterior.
@@ -189,11 +190,18 @@ async function aprovarInterno(id, user, { revisor, dono = null }) {
   await mudar(id, { de: revisor ? ['revisao'] : ['analise', 'validado'], para: 'aprovado', user, dono, set,
     acao: revisor ? 'Aprovado (2ª etapa)' : e.triagem === 'analise' ? 'Validado e aprovado' : 'Aprovado',
     detalhe: revisor ? 'Revisão concluída' : e.triagem === 'analise' ? 'Etapa única: assinatura do agente' : '2ª etapa desligada: vale a validação da 1ª etapa' });
-  // lote do dia por tipo de infração
+  await entrarNoLote(id, e.chave);
+}
+
+/**
+ * Decisão final (aprovado ou descartado) entra no lote aberto do dia do seu tipo de infração.
+ * A PRF recebe as duas: quando o lote fecha (rotina da noite), tudo fica disponível na API, com a situação de cada um.
+ */
+async function entrarNoLote(id, chave) {
   const dia = loteDia();
-  let lote = await one("SELECT id FROM lotes WHERE status='aberto' AND chave=? AND dia=? ORDER BY id DESC LIMIT 1", [e.chave, dia]);
-  if (!lote) lote = { id: (await q('INSERT INTO lotes (chave, dia) VALUES (?,?)', [e.chave, dia])).insertId };
-  await q('UPDATE eventos SET lote_id=? WHERE id=?', [lote.id, id]);
+  let lote = await one("SELECT id FROM lotes WHERE status='aberto' AND chave=? AND dia=? ORDER BY id DESC LIMIT 1", [chave, dia]);
+  if (!lote) lote = { id: (await q('INSERT INTO lotes (chave, dia) VALUES (?,?)', [chave, dia])).insertId };
+  await q("UPDATE eventos SET lote_id=?, status_prf='aguardando' WHERE id=?", [lote.id, id]);
   await q('UPDATE lotes SET qtd=qtd+1 WHERE id=?', [lote.id]);
   await log(id, null, `Entrou no lote #${lote.id}`, `Lote do dia ${dia.split('-').reverse().join('/')} · sai para a PRF quando o lote fechar`);
 }
@@ -227,8 +235,9 @@ export function decidir(user, id, acao, { motivo_id: motivoId, obs } = {}) {
       if (!['analise', 'revisao'].includes(e.triagem)) throw erro(409, 'Só dá para descartar um registro em análise ou em revisão.');
       const m = await motivoValido(motivoId, obs);
       await mudar(id, { de: ['analise', 'revisao'], para: 'descartado', user, dono: user,
-        set: { triagem_usuario_id: null, triagem_origem: null, status_validacao: 'descartado', status_prf: 'na', descarte_motivo_id: m.id, descarte_obs: obs },
+        set: { triagem_usuario_id: null, triagem_origem: null, status_validacao: 'descartado', descarte_motivo_id: m.id, descarte_obs: obs },
         acao: 'Descartado', detalhe: obs || (e.triagem === 'revisao' ? 'Na revisão (2ª etapa)' : null), motivo: m.nome });
+      await entrarNoLote(id, (await one('SELECT chave FROM eventos WHERE id=?', [id])).chave); // a PRF recebe os descartados também
     } else if (acao === 'devolver' || acao === 'pular') {
       if (e.triagem === 'revisao') { // revisor devolve à 1ª etapa: outro agente valida de novo
         const volta = (await haAgenteAtivo()) ? 'fila' : 'pendente';
@@ -289,10 +298,12 @@ export function soltar(user, tipo) {
 export function reabrir(user, id, obs) {
   return serial(async () => {
     id = Number(id);
-    const e = await one('SELECT juntado_a FROM eventos WHERE id=?', [id]);
+    const e = await one('SELECT juntado_a, lote_id FROM eventos WHERE id=?', [id]);
     await mudar(id, { de: ['descartado'], para: 'pendente', user,
-      set: { status_validacao: 'aguardando', status_prf: 'aguardando', descarte_motivo_id: null, descarte_obs: null, validado_por: null, validado_em: null, revisado_por: null, revisado_em: null, juntado_a: null },
+      set: { status_validacao: 'aguardando', status_prf: 'aguardando', descarte_motivo_id: null, descarte_obs: null, validado_por: null, validado_em: null, revisado_por: null, revisado_em: null, juntado_a: null, lote_id: null, prf_fila_em: null },
       acao: 'Reaberto', detalhe: obs ? String(obs).slice(0, 300) : 'Volta para o passivo' });
+    // saiu do lote: se ele ainda está aberto, desconta (se já foi para a PRF, a nova decisão vai de novo, como reenvio)
+    if (e?.lote_id) await q("UPDATE lotes SET qtd=GREATEST(qtd-1,0) WHERE id=? AND status='aberto'", [e.lote_id]);
     if (e?.juntado_a) {
       const p = await one('SELECT triagem FROM eventos WHERE id=?', [e.juntado_a]);
       if (p && p.triagem !== 'aprovado') await q("DELETE FROM evento_enquadramentos WHERE evento_id=? AND origem='juntado' AND de_evento_id=?", [e.juntado_a, id]);
@@ -329,8 +340,9 @@ export function juntar(user, id, outroId) {
       if (r.affectedRows) trouxe.push(Enq.rotulo(cat.get(enqId)));
     }
     await mudar(outroId, { de: ['pendente', 'fila', 'validado'], para: 'descartado', user,
-      set: { triagem_usuario_id: null, triagem_origem: null, status_validacao: 'descartado', status_prf: 'na', descarte_motivo_id: m?.id || null, descarte_obs: `Juntado ao #${id}`, juntado_a: id },
+      set: { triagem_usuario_id: null, triagem_origem: null, status_validacao: 'descartado', descarte_motivo_id: m?.id || null, descarte_obs: `Juntado ao #${id}`, juntado_a: id },
       acao: 'Juntado', detalhe: `Mesma passagem: juntado ao registro #${id}`, motivo: m?.nome || 'Juntado a outro registro (mesma passagem)' });
+    await entrarNoLote(outroId, (await one('SELECT chave FROM eventos WHERE id=?', [outroId])).chave);
     await q('UPDATE eventos SET juntado_a=? WHERE juntado_a=?', [id, outroId]); // o que estava juntado ao outro passa para este
     await log(id, user, 'Juntou registro', `#${outroId} (${mp.analitico}, ${mp.dif_s >= 0 ? '+' : ''}${String(mp.dif_s).replace('.', ',')} s)${trouxe.length ? ` · trouxe ${trouxe.join(', ')}` : ' · sem enquadramento novo'}`);
     await distribuirInterno();
@@ -346,8 +358,9 @@ export function descartarGrupo(user, ids, motivoId, obs) {
     for (const id of (ids || []).slice(0, 500).map(Number)) {
       try {
         await mudar(id, { de: ['pendente'], para: 'descartado', user,
-          set: { status_validacao: 'descartado', status_prf: 'na', descarte_motivo_id: m.id, descarte_obs: obs, triagem_evitar_id: null },
+          set: { status_validacao: 'descartado', descarte_motivo_id: m.id, descarte_obs: obs, triagem_evitar_id: null },
           acao: 'Descartado', detalhe: obs ? `Em grupo · ${obs}` : 'Em grupo (passivo)', motivo: m.nome });
+        await entrarNoLote(id, (await one('SELECT chave FROM eventos WHERE id=?', [id])).chave);
         ok += 1;
       } catch { falhas.push(id); }
     }
@@ -371,7 +384,7 @@ async function fecharLoteInterno(id, por) {
   if (!l) throw erro(404, 'Lote não encontrado.');
   if (l.status !== 'aberto') throw erro(409, `O lote #${id} já foi fechado.`);
   await q("UPDATE lotes SET status='liberado', fechado_em=NOW(), fechado_por=? WHERE id=?", [por, id]);
-  const evs = await q("SELECT id FROM eventos WHERE lote_id=? AND triagem='aprovado' AND status_prf='aguardando'", [id]);
+  const evs = await q("SELECT id FROM eventos WHERE lote_id=? AND triagem IN ('aprovado','descartado') AND status_prf='aguardando'", [id]);
   if (evs.length) await q(`UPDATE eventos SET status_prf='fila', prf_fila_em=NOW(3) WHERE id IN (${evs.map(() => '?').join(',')})`, evs.map((x) => x.id));
   for (const e of evs) await log(e.id, null, 'Disponível para a PRF (API)', `Lote #${id} liberado${por === 'rotina' ? ' pela rotina da noite' : ` por ${por}`}`);
   return { id, registros: evs.length };
@@ -392,7 +405,7 @@ export async function conferirColeta(loteIds) {
   const ids = [...new Set(loteIds.filter(Boolean))];
   if (!ids.length) return;
   await q(`UPDATE lotes l SET l.status='coletado', l.coletado_em=NOW() WHERE l.status='liberado' AND l.id IN (${ids.map(() => '?').join(',')})
-           AND NOT EXISTS (SELECT 1 FROM eventos e WHERE e.lote_id=l.id AND e.triagem='aprovado' AND e.status_prf<>'enviado')`, ids);
+           AND NOT EXISTS (SELECT 1 FROM eventos e WHERE e.lote_id=l.id AND e.triagem IN ('aprovado','descartado') AND e.status_prf<>'enviado')`, ids);
 }
 
 // ---------------------------------------------------------------- regras mudaram (tela Regras e motivos)

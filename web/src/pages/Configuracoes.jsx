@@ -12,6 +12,7 @@ const GRUPO_INFO = {
   acesso: ['lock', 'Login e sessões dos usuários'],
   cadastro: ['plate', 'Consulta do veículo pela placa, usada na triagem'],
   triagem: ['inbox', 'Mesa de triagem, prazos, lotes e envio à PRF'],
+  integracao: ['plug', 'O que a API da PRF entrega em cada registro'],
 };
 
 const fmtV = (it, v) => (it.tipo === 'bool' ? (v ? 'ligado' : 'desligado')

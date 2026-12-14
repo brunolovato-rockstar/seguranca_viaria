@@ -66,4 +66,5 @@ export const config = {
   triagemEnqObrigatorio: process.env.TRIAGEM_ENQ_OBRIGATORIO !== '0',      // validar/aprovar exige ao menos um enquadramento
   triagemPassagemS: Math.min(60, Math.max(0, Number(process.env.TRIAGEM_PASSAGEM_S ?? 5))), // mesma passagem: ± segundos na mesma câmera (0 = não procura)
   triagemTarjaPrf: process.env.TRIAGEM_TARJA_PRF !== '0', // a API da PRF entrega as fotos com as áreas ocultadas na triagem já borradas
+  prfMidia: process.env.PRF_MIDIA === '1', // API da PRF: links de fotos e vídeo nos registros (padrão desligado: só os dados)
 };

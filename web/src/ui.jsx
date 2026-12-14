@@ -137,8 +137,8 @@ export const fmtTempo = (s) => {
 };
 
 export const PRF = { na: ['st-mute', 'Não se aplica'], aguardando: ['st-mute', 'Aguarda validação'], fila: ['st-warn', 'Aguardando coleta'], enviado: ['st-ok', 'Entregue à PRF'], erro: ['st-bad', 'Erro no envio'] };
-export const PrfBadge = ({ s, tri }) => (s === 'aguardando' && tri === 'aprovado'
-  ? <span className="badge st-acc" title="Aprovado na triagem: sai para a PRF quando o lote do dia fechar">No lote · aguarda fechar</span>
+export const PrfBadge = ({ s, tri }) => (s === 'aguardando' && (tri === 'aprovado' || tri === 'descartado')
+  ? <span className="badge st-acc" title={`${tri === 'aprovado' ? 'Aprovado' : 'Descartado'} na triagem: vai para a PRF (só os dados, com a situação) quando o lote do dia fechar`}>No lote · aguarda fechar</span>
   : s === 'aguardando' && tri && tri !== 'na' ? <span className="badge st-mute">Em triagem</span>
     : <span className={`badge ${(PRF[s] || PRF.na)[0]}`}>{(PRF[s] || PRF.na)[1]}</span>);
 

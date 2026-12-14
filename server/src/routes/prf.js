@@ -1,6 +1,8 @@
-// API de integração com a PRF (v1): a PRF consulta por GET as infrações já validadas por um agente.
+// API de integração com a PRF (v1): a PRF consulta por GET os registros de infração já decididos na triagem,
+// os aprovados E os descartados (situacao), que saem em lotes diários por tipo de infração.
+// Por padrão vão só os dados (sem fotos e vídeo): config prfMidia, em Sistema → Configurações → Integração PRF (API).
 // Acesso por token próprio (não é login de usuário): Authorization: Bearer <token>, gerado em Sistema → Integração PRF.
-// Dicionário de dados: docs/Dicionario_Integracao_PRF_v1.2.pdf
+// Dicionário de dados: docs/Dicionario_Integracao_PRF_v1.5.pdf
 import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -12,7 +14,7 @@ import { fotoComTarjas } from '../services/tarjas.js';
 import { dosRegistros } from '../services/enquadramento.js';
 
 export const prfRouter = express.Router();
-const VERSAO = '1.4'; // 1.4: enquadramentos e registros_juntados · 1.3: lote (triagem) e revisado_por em cada registro; consulta de lotes
+const VERSAO = '1.5'; // 1.5: descartados também (situacao, descarte) e mídia opcional (prfMidia) · 1.4: enquadramentos e registros_juntados · 1.3: lote (triagem) e revisado_por em cada registro; consulta de lotes
 
 export const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 
@@ -58,33 +60,57 @@ const SELECT = `
   SELECT e.id, e.chave, e.camera_id, a.nome AS analitico_nome, e.ocorrido_em, e.placa, e.placa_ocr, e.tipo_veiculo, e.marca, e.modelo, e.cor_veiculo,
          e.velocidade, e.faixa, e.sentido, e.dados, e.validado_em, e.prf_fila_em, e.status_prf, e.clipe, e.clipe_offset_s,
          c.codigo AS camera, c.rodovia, c.km, c.pista, c.latitude, c.longitude, c.limite_kmh,
-         u.usuario AS validado_por, r.usuario AS revisado_por, e.revisado_em, e.lote_id, lt.dia AS lote_dia
+         u.usuario AS validado_por, r.usuario AS revisado_por, e.revisado_em, e.lote_id, lt.dia AS lote_dia,
+         e.status_validacao, e.descarte_obs, e.juntado_a, dm.nome AS descarte_motivo
     FROM eventos e
     JOIN analiticos a ON a.chave = e.chave AND a.infracao = 1
     LEFT JOIN cameras c ON c.id = e.camera_id
     LEFT JOIN usuarios u ON u.id = e.validado_por
     LEFT JOIN usuarios r ON r.id = e.revisado_por
     LEFT JOIN lotes lt ON lt.id = e.lote_id
-   WHERE e.status_validacao = 'validado' AND e.status_prf IN ('fila','enviado') AND e.prf_fila_em IS NOT NULL`;
+    LEFT JOIN descarte_motivos dm ON dm.id = e.descarte_motivo_id
+   WHERE e.status_validacao IN ('validado','descartado') AND e.status_prf IN ('fila','enviado') AND e.prf_fila_em IS NOT NULL`;
+// fotos e vídeo só de aprovados, e só com a mídia ligada
+const COM_MIDIA = "AND e.status_validacao='validado'";
 
 async function montar(req, rows) {
   if (!rows.length) return [];
-  const imgs = await q(`SELECT evento_id, id FROM evento_imagens WHERE evento_id IN (${rows.map(() => '?').join(',')})
+  const imgs = !config.prfMidia ? [] : await q(`SELECT evento_id, id FROM evento_imagens WHERE evento_id IN (${rows.map(() => '?').join(',')})
                         ORDER BY evento_id, FIELD(tipo,'evento','composta','placa'), id`, rows.map((r) => r.id));
   const porEv = new Map();
   for (const i of imgs) { if (!porEv.has(i.evento_id)) porEv.set(i.evento_id, []); porEv.get(i.evento_id).push(i); }
   const base = `${req.protocol}://${req.get('host')}/api/prf/v1/registros`;
-  const enqs = await dosRegistros(rows);
+  const aprov = rows.filter((r) => r.status_validacao === 'validado');
+  const enqs = aprov.length ? await dosRegistros(aprov) : new Map();
   const junt = await q(`SELECT id, juntado_a FROM eventos WHERE juntado_a IN (${rows.map(() => '?').join(',')})`, rows.map((r) => r.id));
+  // quem descartou e quando: o último passo do histórico que levou o registro a "descartado"
+  const desc = rows.filter((r) => r.status_validacao === 'descartado');
+  const quem = new Map();
+  if (desc.length) {
+    const ls = await q(`SELECT evento_id, usuario_txt, criado_em FROM evento_log
+                         WHERE estado_para='descartado' AND evento_id IN (${desc.map(() => '?').join(',')}) ORDER BY id`, desc.map((r) => r.id));
+    for (const l of ls) quem.set(Number(l.evento_id), l); // fica o último
+  }
+  const midia = !!config.prfMidia;
   return rows.map((r) => {
     let d = r.dados;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch { d = null; } }
     const vm = d?.vel_media;
-    return {
+    const aprovado = r.status_validacao === 'validado';
+    const ql = quem.get(Number(r.id));
+    const o = {
       id: r.id,
+      situacao: aprovado ? 'aprovado' : 'descartado',
+      descarte: aprovado ? null : {
+        motivo: r.descarte_motivo || null,
+        observacao: r.descarte_obs || null,
+        juntado_a: r.juntado_a ? Number(r.juntado_a) : null,
+        descartado_por: ql?.usuario_txt || null,
+        descartado_em: iso(ql?.criado_em),
+      },
       analitico: r.chave,
       analitico_nome: r.analitico_nome,
-      enquadramentos: enqs.get(Number(r.id)) || [],
+      enquadramentos: aprovado ? enqs.get(Number(r.id)) || [] : [],
       registros_juntados: junt.filter((j) => Number(j.juntado_a) === Number(r.id)).map((j) => Number(j.id)),
       ocorrido_em: iso(r.ocorrido_em),
       placa: r.placa || null,
@@ -120,10 +146,13 @@ async function montar(req, rows) {
       lote: r.lote_id ? { id: r.lote_id, dia: diaStr(r.lote_dia) } : null,
       liberado_em: iso(r.prf_fila_em, true),
       reenvio: !!(r.status_prf === 'fila' && r.jaEntregue),
-      imagens: (porEv.get(r.id) || []).map((_, n) => `${base}/${r.id}/imagens/${n + 1}.jpg`),
-      video: r.clipe ? `${base}/${r.id}/video.mp4` : null,
-      video_infracao_s: r.clipe ? num(r.clipe_offset_s) : null,
     };
+    if (midia) { // só com "Enviar fotos e vídeo pela API da PRF" ligado; descartados nunca levam mídia
+      o.imagens = aprovado ? (porEv.get(r.id) || []).map((_, n) => `${base}/${r.id}/imagens/${n + 1}.jpg`) : [];
+      o.video = aprovado && r.clipe ? `${base}/${r.id}/video.mp4` : null;
+      o.video_infracao_s = aprovado && r.clipe ? num(r.clipe_offset_s) : null;
+    }
+    return o;
   });
 }
 
@@ -139,7 +168,7 @@ async function marcarEntregues(req, rows) {
 
 prfRouter.get('/status', (req, res) => {
   registrar(req, 0);
-  res.json({ ok: true, versao: VERSAO, servidor_em: iso(new Date(), true), token: req.apiToken.nome });
+  res.json({ ok: true, versao: VERSAO, servidor_em: iso(new Date(), true), token: req.apiToken.nome, midia: !!config.prfMidia });
 });
 
 prfRouter.get('/analiticos', envolve(async (req, res) => {
@@ -182,12 +211,14 @@ prfRouter.get('/registros', envolve(async (req, res) => {
 prfRouter.get('/lotes', envolve(async (req, res) => {
   const dias = Math.min(90, Math.max(1, parseInt(req.query.dias, 10) || 7));
   const rows = await q(`SELECT l.id, l.chave, a.nome analitico_nome, l.dia, l.status, l.fechado_em, l.coletado_em,
-      (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem='aprovado') registros,
+      (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem='aprovado') aprovados,
+      (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem='descartado') descartados,
       (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.status_prf='enviado') coletados
     FROM lotes l LEFT JOIN analiticos a ON a.chave=l.chave WHERE l.status<>'aberto' AND l.dia >= CURDATE() - INTERVAL ? DAY ORDER BY l.dia DESC, l.id DESC`, [dias]);
   registrar(req, rows.length);
   res.json({ lotes: rows.map((l) => ({ id: l.id, analitico: l.chave, analitico_nome: l.analitico_nome, dia: diaStr(l.dia), situacao: l.status,
-    liberado_em: iso(l.fechado_em), coletado_em: iso(l.coletado_em), registros: Number(l.registros), coletados: Number(l.coletados) })) });
+    liberado_em: iso(l.fechado_em), coletado_em: iso(l.coletado_em),
+    registros: Number(l.aprovados) + Number(l.descartados), aprovados: Number(l.aprovados), descartados: Number(l.descartados), coletados: Number(l.coletados) })) });
 }));
 
 prfRouter.get('/lotes/:id(\\d+)', envolve(async (req, res) => {
@@ -201,15 +232,18 @@ prfRouter.get('/lotes/:id(\\d+)', envolve(async (req, res) => {
 
 prfRouter.get('/registros/:id(\\d+)', envolve(async (req, res) => {
   const rows = await q(`${SELECT} AND e.id = ?`, [Number(req.params.id)]);
-  if (!rows.length) { registrar(req, 0, 404); return res.status(404).json({ erro: 'Registro não encontrado ou ainda não validado.' }); }
+  if (!rows.length) { registrar(req, 0, 404); return res.status(404).json({ erro: 'Registro não encontrado ou ainda não liberado (o lote dele não fechou).' }); }
   const [r] = await montar(req, rows);
   registrar(req, 1);
   res.json(r);
 }));
 
+const SEM_MIDIA = { erro: 'Esta integração entrega só os dados dos registros: fotos e vídeo estão desligados (Sistema → Configurações → Integração PRF).' };
+
 prfRouter.get('/registros/:id(\\d+)/imagens/:n(\\d+).jpg', envolve(async (req, res) => {
+  if (!config.prfMidia) { registrar(req, 0, 403); return res.status(403).json(SEM_MIDIA); }
   const ok = await one(`SELECT e.id FROM eventos e JOIN analiticos a ON a.chave=e.chave AND a.infracao=1
-                        WHERE e.id=? AND e.status_validacao='validado' AND e.status_prf IN ('fila','enviado')`, [Number(req.params.id)]);
+                        WHERE e.id=? ${COM_MIDIA} AND e.status_prf IN ('fila','enviado')`, [Number(req.params.id)]);
   const imgs = ok ? await q("SELECT id, caminho, tarjas FROM evento_imagens WHERE evento_id=? ORDER BY FIELD(tipo,'evento','composta','placa'), id", [ok.id]) : [];
   const img = imgs[Number(req.params.n) - 1];
   let arq = img && path.resolve(config.storageDir, img.caminho);
@@ -233,8 +267,9 @@ prfRouter.get('/registros/:id(\\d+)/imagens/:n(\\d+).jpg', envolve(async (req, r
 }));
 
 prfRouter.get('/registros/:id(\\d+)/video.mp4', envolve(async (req, res) => {
+  if (!config.prfMidia) { registrar(req, 0, 403); return res.status(403).json(SEM_MIDIA); }
   const r = await one(`SELECT e.clipe FROM eventos e JOIN analiticos a ON a.chave=e.chave AND a.infracao=1
-                       WHERE e.id=? AND e.status_validacao='validado' AND e.status_prf IN ('fila','enviado')`, [Number(req.params.id)]);
+                       WHERE e.id=? ${COM_MIDIA} AND e.status_prf IN ('fila','enviado')`, [Number(req.params.id)]);
   const arq = r?.clipe && path.resolve(config.storageDir, r.clipe);
   if (!arq || !arq.startsWith(path.resolve(config.storageDir) + path.sep) || !fs.existsSync(arq)) {
     registrar(req, 0, 404);

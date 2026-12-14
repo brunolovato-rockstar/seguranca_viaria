@@ -30,12 +30,12 @@ export default function TriagemLotes() {
         <div className="segtabs">{[['', 'Todos'], ['aberto', 'Abertos'], ['liberado', 'Liberados'], ['coletado', 'Coletados']].map(([v, n]) => <button key={v} className={f.status === v ? 'on' : ''} onClick={() => setF({ ...f, status: v })}>{n}</button>)}</div>
         <select className="btn" value={f.dias} onChange={(e) => setF({ ...f, dias: Number(e.target.value) })}><option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option></select>
       </Head>
-      {d && <p className="cfg-nota">Um lote por tipo de infração e por dia. O que é aprovado entra no lote aberto do dia; às <b>{d.hora}h</b> a rotina da noite fecha os lotes e eles ficam liberados para a PRF coletar pela API. Lote de hoje: <b>{diaBr(d.dia_atual)}</b>.</p>}
+      {d && <p className="cfg-nota">Um lote por tipo de infração e por dia. O que é <b>aprovado ou descartado</b> entra no lote aberto do dia (a PRF recebe os dois, com a situação de cada um); às <b>{d.hora}h</b> a rotina da noite fecha os lotes e eles ficam liberados para a PRF coletar pela API. Lote de hoje: <b>{diaBr(d.dia_atual)}</b>.</p>}
       <div className="panel tablewrap">
         <table>
-          <thead><tr><th /><th>Lote</th><th>Tipo de infração</th><th>Dia</th><th>Situação</th><th>Registros</th><th>Coletados</th><th>Fechado</th><th>Coletado em</th><th /></tr></thead>
+          <thead><tr><th /><th>Lote</th><th>Tipo de infração</th><th>Dia</th><th>Situação</th><th>Registros</th><th>Aprovados</th><th>Descartados</th><th>Coletados</th><th>Fechado</th><th>Coletado em</th><th /></tr></thead>
           <tbody>
-            {!d ? <tr><td colSpan={10} className="empty">Carregando…</td></tr> : !d.lotes.length ? <tr><td colSpan={10} className="empty">Nenhum lote no período.</td></tr> : d.lotes.map((l) => (
+            {!d ? <tr><td colSpan={12} className="empty">Carregando…</td></tr> : !d.lotes.length ? <tr><td colSpan={12} className="empty">Nenhum lote no período.</td></tr> : d.lotes.map((l) => (
               <Fragment key={l.id}>
                 <tr className="click" onClick={() => setExp(exp === l.id ? null : l.id)}>
                   <td><Icon n="down" style={{ transform: exp === l.id ? 'rotate(180deg)' : 'none', width: 15, height: 15 }} /></td>
@@ -44,19 +44,24 @@ export default function TriagemLotes() {
                   <td className="mono">{diaBr(l.dia)}</td>
                   <td><span className={`badge ${SIT[l.status][0]}`}>{SIT[l.status][1]}</span></td>
                   <td>{l.registros}</td>
+                  <td>{l.aprovados ? <span className="badge st-ok">{l.aprovados}</span> : <span className="muted">0</span>}</td>
+                  <td>{l.descartados ? <span className="badge st-bad">{l.descartados}</span> : <span className="muted">0</span>}</td>
                   <td>{l.status === 'aberto' ? '—' : `${l.coletados} de ${l.registros}`}</td>
                   <td>{l.fechado_em ? <>{fmtDT(l.fechado_em)}<br /><small className="muted">{l.fechado_por === 'rotina' ? 'rotina da noite' : l.fechado_por}</small></> : '—'}</td>
                   <td className="mono">{fmtDT(l.coletado_em)}</td>
                   <td onClick={(e) => e.stopPropagation()}>{l.status === 'aberto' && pode('triagem_lotes', 'agir') && <button className="btn sm" onClick={() => fechar(l)} title="Fecha agora e libera para a PRF"><Icon n="box" />Fechar agora</button>}</td>
                 </tr>
                 {exp === l.id && (
-                  <tr className="tri-lote-det"><td colSpan={10}>
+                  <tr className="tri-lote-det"><td colSpan={12}>
                     {!det ? 'Carregando…' : !det.registros.length ? <span className="muted">Sem registros.</span> : (
                       <table>
-                        <thead><tr><th>Registro</th><th>Infração em</th><th>Câmera</th><th>Placa</th><th>1ª etapa</th><th>2ª etapa</th><th>PRF</th></tr></thead>
+                        <thead><tr><th>Registro</th><th>Infração em</th><th>Câmera</th><th>Placa</th><th>Decisão</th><th>1ª etapa</th><th>2ª etapa</th><th>PRF</th></tr></thead>
                         <tbody>{det.registros.map((r) => (
                           <tr key={r.id} className="click" onClick={() => setAberto(r.id)}>
                             <td className="mono">#{r.id}</td><td className="mono">{fmtDT(r.ocorrido_em)}</td><td>{r.camera_codigo}</td><td><Plate p={r.placa} /></td>
+                            <td>{r.triagem === 'descartado'
+                              ? <><span className="badge st-bad">Descartado</span>{(r.descarte_motivo || r.juntado_a) && <><br /><small className="muted">{r.juntado_a ? `juntado ao #${r.juntado_a}` : r.descarte_motivo}</small></>}</>
+                              : <span className="badge st-ok">Aprovado</span>}</td>
                             <td>{r.validado_por || '—'}</td><td>{r.revisado_por || '—'}</td><td><PrfBadge s={r.status_prf} tri={r.triagem} /></td>
                           </tr>
                         ))}</tbody>

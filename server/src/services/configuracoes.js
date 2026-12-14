@@ -77,9 +77,12 @@ export const DEFS = [
   { grupo: 'triagem', chave: 'triagemTarjaPrf', tipo: 'bool', nome: 'Enviar à PRF as fotos com as áreas ocultadas',
     desc: 'Ligado, a foto que a PRF baixa pela API sai com as áreas que o agente ocultou (motorista, passageiros) borradas. O arquivo original continua guardado sem alteração. O vídeo não é borrado.', depende: 'triagemAtiva' },
   { grupo: 'triagem', chave: 'triagemLoteHora', tipo: 'int', min: 0, max: 23, unidade: 'h', nome: 'Hora da rotina da noite (fecha os lotes do dia)',
-    desc: 'Nesta hora os lotes abertos fecham e ficam liberados para a PRF. O que for aprovado depois entra no lote do dia seguinte.', depende: 'triagemAtiva' },
+    desc: 'Nesta hora os lotes abertos fecham e ficam liberados para a PRF. O que for aprovado ou descartado depois entra no lote do dia seguinte.', depende: 'triagemAtiva' },
+
+  { grupo: 'integracao', chave: 'prfMidia', tipo: 'bool', nome: 'Enviar fotos e vídeo pela API da PRF',
+    desc: 'Desligado (padrão), a API entrega só os dados de cada registro (aprovados e descartados), sem links de foto ou vídeo, e as rotas de foto e vídeo da API ficam fechadas. Ligado, cada registro aprovado traz os links das fotos e do clipe.' },
 ];
-export const GRUPOS = { video: 'Vídeo', registros: 'Registros e dados', uso: 'Uso do sistema', acesso: 'Acesso e sessões', cadastro: 'Consulta do veículo (cadastro pela placa)', triagem: 'Triagem de infrações' };
+export const GRUPOS = { video: 'Vídeo', registros: 'Registros e dados', uso: 'Uso do sistema', acesso: 'Acesso e sessões', cadastro: 'Consulta do veículo (cadastro pela placa)', triagem: 'Triagem de infrações', integracao: 'Integração PRF (API)' };
 
 const def = (k) => DEFS.find((d) => d.chave === k);
 const ler = (d) => (d.get ? d.get() : config[d.chave]);
