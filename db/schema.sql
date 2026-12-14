@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS usuarios (
   tentativas_falha INT          NOT NULL DEFAULT 0,
   bloqueado_ate    DATETIME     NULL,
   ultimo_acesso    DATETIME     NULL,
+  trocar_senha     TINYINT(1)   NOT NULL DEFAULT 0, -- no próximo login, só entra depois de trocar a senha
+  senha_trocada_em DATETIME     NULL,
   criado_em        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -35,7 +37,7 @@ CREATE TABLE IF NOT EXISTS log_acesso (
   id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   usuario_id  INT UNSIGNED NULL,
   usuario_txt VARCHAR(60)  NOT NULL,
-  resultado   ENUM('sucesso','falha','bloqueio','logout') NOT NULL,
+  resultado   ENUM('sucesso','falha','bloqueio','logout','senha') NOT NULL,
   detalhe     VARCHAR(200) NULL,
   ip          VARCHAR(64)  NULL,
   user_agent  VARCHAR(300) NULL,

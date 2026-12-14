@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { Head, fmtDT } from '../ui.jsx';
 
-const R = { sucesso: 'st-ok', falha: 'st-bad', bloqueio: 'st-warn', logout: 'st-mute' };
+const R = { sucesso: 'st-ok', falha: 'st-bad', bloqueio: 'st-warn', logout: 'st-mute', senha: 'st-acc' };
 
 export default function LogAcesso() {
   const [rows, setRows] = useState([]);

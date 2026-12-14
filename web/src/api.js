@@ -23,6 +23,7 @@ export async function api(path, { method = 'GET', body } = {}) {
     setToken(null);
     window.dispatchEvent(new Event('sv-logout'));
   }
+  if (r.status === 403 && data?.codigo === 'trocar_senha') window.dispatchEvent(new Event('sv-trocar-senha'));
   if (!r.ok) throw Object.assign(new Error(data?.erro || `Erro ${r.status}`), { status: r.status, dados: data });
   return data;
 }

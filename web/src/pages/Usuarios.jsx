@@ -34,12 +34,12 @@ function ListaUsuarios() {
     try {
       if (f.id) {
         const body = { nome: f.nome, email: f.email, perfil_id: Number(f.perfil_id), ativo: f.ativo };
-        if (f.senha) body.senha = f.senha;
+        if (f.senha) { body.senha = f.senha; body.trocar_senha = f.trocar !== false; }
         if (f.desbloquear) body.desbloquear = true;
         await api(`/usuarios/${f.id}`, { method: 'PUT', body });
         toast(`Usuário ${f.usuario} atualizado.`);
       } else {
-        await api('/usuarios', { method: 'POST', body: { ...f, perfil_id: Number(f.perfil_id) } });
+        await api('/usuarios', { method: 'POST', body: { ...f, perfil_id: Number(f.perfil_id), trocar_senha: f.trocar !== false } });
         toast('Usuário criado.');
       }
       setF(null); load();
@@ -58,7 +58,8 @@ function ListaUsuarios() {
             return (
               <tr key={u.id}><td className="mono">{u.usuario}</td><td>{u.nome}</td>
                 <td><span className={`badge ${u.perfil_admin ? 'st-warn' : 'st-acc'}`}>{u.perfil_nome || '—'}</span></td><td>{u.email || '—'}</td>
-                <td>{bloqueado(u) ? <span className="badge st-bad">bloqueado</span> : u.ativo ? <span className="badge st-ok">ativo</span> : <span className="badge st-mute">inativo</span>}</td>
+                <td>{bloqueado(u) ? <span className="badge st-bad">bloqueado</span> : u.ativo ? <span className="badge st-ok">ativo</span> : <span className="badge st-mute">inativo</span>}
+                  {!!u.trocar_senha && <span className="badge st-warn" style={{ marginLeft: 6 }} title="Entrou (ou vai entrar) com senha inicial: troca a senha no próximo acesso">troca a senha</span>}</td>
                 <td className="mono">{fmtDT(u.ultimo_acesso)}</td>
                 <td>{agir && (!pf || pf.pode_dar) && <button className="btn sm" onClick={() => setF({ ...u, email: u.email || '', senha: '', ativo: !!u.ativo, bloqueado: bloqueado(u) })}><Icon n="edit" />Editar</button>}</td></tr>
             );
@@ -79,6 +80,7 @@ function ListaUsuarios() {
               {f.id && <label className="chk"><input type="checkbox" checked={f.ativo} disabled={f.id === user.id} onChange={(e) => setF({ ...f, ativo: e.target.checked })} />Ativo (pode entrar)</label>}
               {f.id && f.bloqueado && <label className="chk"><input type="checkbox" checked={!!f.desbloquear} onChange={(e) => setF({ ...f, desbloquear: e.target.checked })} />Desbloquear (errou a senha 5 vezes)</label>}
               <div className="f full"><label>{f.id ? 'Nova senha (deixe em branco para manter)' : 'Senha inicial'}</label><input type="password" value={f.senha} onChange={set('senha')} /><span className="hint">Mínimo 6 caracteres</span></div>
+              {(f.senha || !f.id) && f.id !== user.id && <label className="chk full"><input type="checkbox" checked={f.trocar !== false} onChange={(e) => setF({ ...f, trocar: e.target.checked })} />Pedir para trocar a senha no primeiro acesso</label>}
               {(() => { const p = perfis.find((x) => x.id === Number(f.perfil_id)); return p?.descricao ? <div className="f full hint"><b>{p.nome}:</b> {p.descricao}</div> : null; })()}
             </div>
             <div className="mf"><button className="btn" onClick={() => setF(null)}>Cancelar</button><button className="btn pri" onClick={salvar}>Salvar</button></div>

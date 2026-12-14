@@ -33,16 +33,16 @@ async function podeDar(req, perfilId) {
 }
 
 usuariosRouter.get('/usuarios', exige('usuarios'), envolve(async (req, res) => {
-  res.json(await q(`SELECT u.id, u.usuario, u.nome, u.email, u.perfil_id, p.nome perfil_nome, p.admin perfil_admin, u.ativo, u.ultimo_acesso, u.criado_em, u.bloqueado_ate
+  res.json(await q(`SELECT u.id, u.usuario, u.nome, u.email, u.perfil_id, p.nome perfil_nome, p.admin perfil_admin, u.ativo, u.ultimo_acesso, u.criado_em, u.bloqueado_ate, u.trocar_senha, u.senha_trocada_em
                       FROM usuarios u LEFT JOIN perfis p ON p.id=u.perfil_id ORDER BY u.usuario`));
 }));
 
 usuariosRouter.post('/usuarios', exige('usuarios', 'agir'), envolve(async (req, res) => {
-  const { usuario, nome, email, perfil_id: perfilId, senha } = req.body || {};
+  const { usuario, nome, email, perfil_id: perfilId, senha, trocar_senha: trocar } = req.body || {};
   if (!usuario || !senha || String(senha).length < 6) throw erro(400, 'Informe usuário e senha (mín. 6 caracteres).');
   const p = await podeDar(req, perfilId);
-  await q('INSERT INTO usuarios (usuario, nome, email, perfil, perfil_id, senha_hash) VALUES (?,?,?,?,?,?)',
-    [String(usuario).trim().toLowerCase(), nome || usuario, email || null, p.admin ? 'admin' : 'operador', p.id, await bcrypt.hash(String(senha), 10)]);
+  await q('INSERT INTO usuarios (usuario, nome, email, perfil, perfil_id, senha_hash, trocar_senha) VALUES (?,?,?,?,?,?,?)',
+    [String(usuario).trim().toLowerCase(), nome || usuario, email || null, p.admin ? 'admin' : 'operador', p.id, await bcrypt.hash(String(senha), 10), trocar === false ? 0 : 1]);
   console.warn(`[usuários] ${req.user.usuario}: criou ${usuario} (${p.nome})`);
   res.status(201).json({ ok: true });
 }));
@@ -68,6 +68,8 @@ usuariosRouter.put('/usuarios/:id(\\d+)', exige('usuarios', 'agir'), envolve(asy
   if (b.senha) {
     if (String(b.senha).length < 6) throw erro(400, 'Senha com no mínimo 6 caracteres.');
     set.senha_hash = await bcrypt.hash(String(b.senha), 10); set.tentativas_falha = 0; set.bloqueado_ate = null;
+    // senha dada pelo administrador a outra pessoa: ela troca no próximo acesso (a menos que ele desmarque)
+    if (alvo.id !== req.user.id) set.trocar_senha = b.trocar_senha === false ? 0 : 1;
   }
   if (b.desbloquear) { set.tentativas_falha = 0; set.bloqueado_ate = null; }
   const cols = Object.keys(set);

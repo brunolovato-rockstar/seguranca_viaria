@@ -542,6 +542,21 @@ O mesmo usuário não fica logado em dois lugares ao mesmo tempo. A regra vem **
 - **Cuidado com usuário compartilhado:** com a regra ligada, um usuário usado por várias pessoas (o admin, por exemplo) bloqueia as outras. Nesse caso, crie um usuário para cada pessoa antes de ligar.
 - **Código:** `server/src/services/sessoes.js`, `requireAuth` e login em `server/src/auth.js`, renovação e derrubada em `server/src/ws.js`. Rotas `GET /api/auth/sessoes` e `POST /api/auth/sessoes/:id/encerrar`.
 
+
+### 11.3 Troca de senha
+
+- **Primeiro acesso:** quem recebeu a senha de outra pessoa (criado pelo administrador, pelo script `usuarios-prf.js` ou com a senha redefinida) entra e cai na tela **Crie a sua senha**. Nada do sistema abre antes de trocar.
+  - Até trocar, o servidor recusa toda rota fora de `/api/auth` com 403 `trocar_senha`.
+  - Coluna `usuarios.trocar_senha`. Ao criar a coluna, o `db-init` marca todos que nunca entraram (`ultimo_acesso` vazio).
+- **A qualquer hora:** menu do usuário → **Trocar senha**.
+- **Regras** (`regraSenha` em `server/src/auth.js`; a tela mostra cada uma com ✓):
+  - pelo menos 8 caracteres, com letras e números;
+  - diferente da atual e sem o próprio usuário dentro;
+  - não pode começar com "pumatronix" nem ser uma senha comum.
+- **Senha atual errada** conta como falha no Log de acesso. A troca entra como `senha` ("Trocou a senha inicial (primeiro acesso)").
+- **Administrador:** ao criar alguém ou trocar a senha de outra pessoa em Usuários e perfis, a caixa "Pedir para trocar a senha no primeiro acesso" vem marcada. A lista mostra "troca a senha" para quem ainda não trocou.
+- **Script da PRF:** `sudo -u svapp node scripts/usuarios-prf.js --senha <senha> --exigir-troca` marca quem já existe.
+- Rota: `POST /api/auth/senha {atual, nova}`.
 ## 12. Configurações
 
 Valem na hora, sem reiniciar. Mudam em **Triagem → Regras e motivos** ou em Sistema → Configurações (as de sessão ficam no grupo **Acesso e sessões**). O padrão vem do `server/.env`.

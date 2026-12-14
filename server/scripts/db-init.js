@@ -30,7 +30,8 @@ await conn.query(fs.readFileSync(path.join(dbDir, 'schema.sql'), 'utf8'));
 // colunas novas em bancos já existentes (MySQL não tem ADD COLUMN IF NOT EXISTS)
 const addCol = async (tabela, coluna, def) => {
   const [[c]] = await conn.query('SELECT COUNT(*) n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND COLUMN_NAME=?', [name, tabela, coluna]);
-  if (!c.n) { await conn.query(`ALTER TABLE \`${tabela}\` ADD COLUMN \`${coluna}\` ${def}`); console.log(`→ Coluna ${tabela}.${coluna} criada`); }
+  if (!c.n) { await conn.query(`ALTER TABLE \`${tabela}\` ADD COLUMN \`${coluna}\` ${def}`); console.log(`→ Coluna ${tabela}.${coluna} criada`); return true; }
+  return false;
 };
 await addCol('analiticos', 'laboratorio', 'TINYINT(1) NOT NULL DEFAULT 0');
 // valor novo num ENUM existente
@@ -44,6 +45,7 @@ await addEnum('cameras', 'acesso', 'itscam_sat', "ENUM('http_api','sdk','itsapi_
 await addCol('cameras', 'limite_kmh', 'INT UNSIGNED NULL');
 await addCol('cameras', 'zona_m', 'DECIMAL(4,1) NULL');
 await addEnum('eventos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','itscam') NOT NULL");
+await addEnum('log_acesso', 'resultado', 'senha', "ENUM('sucesso','falha','bloqueio','logout','senha') NOT NULL");
 await addEnum('eventos_brutos', 'origem', 'itscam', "ENUM('http_api','itsapi','mock','itscam') NOT NULL");
 await addCol('analiticos', 'execucao', "ENUM('camera','servidor') NOT NULL DEFAULT 'camera'");
 await addCol('analiticos', 'gatilho', 'VARCHAR(300) NULL');
@@ -102,6 +104,12 @@ await addCol('evento_log', 'duracao_s', 'DECIMAL(10,1) NULL');
 await addCol('evento_imagens', 'tarjas', 'JSON NULL'); // áreas ocultadas na imagem (motorista, passageiros)
 await addCol('eventos', 'juntado_a', 'BIGINT UNSIGNED NULL'); // mesma passagem (enquadramentos)
 await addCol('eventos', 'enq_definido', 'TINYINT(1) NOT NULL DEFAULT 0'); // o agente mexeu no enquadramento
+// troca de senha no primeiro acesso: quem ainda não entrou nenhuma vez (senha inicial dada por alguém) troca ao entrar
+if (await addCol('usuarios', 'trocar_senha', 'TINYINT(1) NOT NULL DEFAULT 0')) {
+  const [r] = await conn.query('UPDATE usuarios SET trocar_senha=1 WHERE ultimo_acesso IS NULL');
+  if (r.affectedRows) console.log(`→ ${r.affectedRows} usuário(s) que nunca entraram vão trocar a senha no primeiro acesso`);
+}
+await addCol('usuarios', 'senha_trocada_em', 'DATETIME NULL');
 for (const [ix, def] of [['ix_ev_triagem', '(triagem, ocorrido_em)'], ['ix_ev_lote', '(lote_id)']]) {
   const [[c]] = await conn.query("SELECT COUNT(*) n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=? AND TABLE_NAME='eventos' AND INDEX_NAME=?", [name, ix]);
   if (!c.n) { await conn.query(`ALTER TABLE eventos ADD INDEX ${ix} ${def}`); console.log(`→ Índice eventos.${ix} criado`); }

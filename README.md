@@ -135,6 +135,7 @@ O menu e a API seguem o perfil de cada usuário. As regras completas ficam em [d
 | Perfis e menu | §11 |
 | **Sugestões e melhorias** (botão no topo, gestão em Sistema) | §11.1 |
 | **Uma sessão por usuário** (login recusado, sessão parada, encerrar pelo administrador) | §11.2 |
+| **Troca de senha** (obrigatória no primeiro acesso com senha inicial; menu do usuário → Trocar senha) | §11.3 |
 | Configurações (tela × `.env`) e onde está no código | §12–13 |
 | Volumetria e densidade do Tráfego (SAT) | abaixo, neste README |
 

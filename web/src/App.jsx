@@ -21,6 +21,7 @@ import TriagemLotes from './pages/TriagemLotes.jsx';
 import TriagemRegras from './pages/TriagemRegras.jsx';
 import Sugestoes from './pages/Sugestoes.jsx';
 import SugestaoDialog from './components/Sugestoes.jsx';
+import { TrocarSenhaTela, TrocarSenhaDialog } from './components/TrocarSenha.jsx';
 
 const Mapa = lazy(() => import('./pages/Mapa.jsx')); // Mapbox só carrega ao abrir o mapa
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
@@ -64,10 +65,17 @@ export default function App() {
     bus.addEventListener('sessao_encerrada', caiu);
     return () => { window.removeEventListener('sv-logout', out); bus.removeEventListener('sessao_encerrada', caiu); };
   }, []);
+  const liberado = !!user && !user.trocar_senha; // senha inicial: só a tela de trocar a senha, até trocar
   useEffect(() => {
-    if (!user) return;
+    if (!liberado) return;
     return connectWs((m) => bus.dispatchEvent(new CustomEvent(m.type, { detail: m })));
-  }, [!!user]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [liberado]);
+  // o servidor pediu a troca (senha redefinida pelo administrador com a tela aberta): lê o usuário de novo
+  useEffect(() => {
+    const on = () => api('/auth/me').then((r) => setUser(r.usuario)).catch(() => {});
+    window.addEventListener('sv-trocar-senha', on);
+    return () => window.removeEventListener('sv-trocar-senha', on);
+  }, []);
   // perfil alterado pelo administrador: o menu se ajusta sem novo login
   useEffect(() => {
     if (!user) return undefined;
@@ -85,7 +93,7 @@ export default function App() {
   // barra da fila da triagem (contadores do menu, regras): atualizada pelo WebSocket
   const [triagem, setTriagem] = useState(null);
   const lerTriagem = useCallback(() => api('/triagem/barra').then(setTriagem).catch(() => {}), []);
-  const logado = !!user;
+  const logado = liberado;
   useEffect(() => {
     if (!logado) return undefined;
     lerTriagem();
@@ -98,7 +106,7 @@ export default function App() {
   if (checking) return null;
   return (
     <Ctx.Provider value={ctx}>
-      {user ? <Shell /> : <Login />}
+      {user ? (user.trocar_senha ? <TrocarSenhaTela /> : <Shell />) : <Login />}
       <div className="toasts">{toasts.map((t) => <div key={t.id} className={`toast ${t.kind || ''}`}>{t.msg}</div>)}</div>
     </Ctx.Provider>
   );
@@ -173,6 +181,7 @@ function Shell() {
   // sugestões e melhorias: botão no topo (todos) e contador de novas no menu (quem cuida do canal)
   const [sug, setSug] = useState({ nao_vistas: 0, novas: null });
   const [sugAberto, setSugAberto] = useState(null); // 'enviar' | 'minhas'
+  const [senhaAberta, setSenhaAberta] = useState(false);
   useEffect(() => {
     const ler = () => api('/sugestoes/resumo').then(setSug).catch(() => {});
     ler();
@@ -227,6 +236,7 @@ function Shell() {
         {menu && (
           <div className="umenu" onMouseLeave={() => setMenu(false)}>
             <div className="who"><b>{user.nome}</b><small>{user.perfil_nome || (user.admin ? 'Administrador' : 'Operador')}</small></div>
+            <button onClick={() => { setMenu(false); setSenhaAberta(true); }}><Icon n="lock" />Trocar senha</button>
             <button onClick={() => { setMenu(false); nav('/log-acesso'); }}><Icon n="log" />Log de acesso</button>
             <button onClick={() => { setMenu(false); setSugAberto('enviar'); }}><Icon n="bulb" />Enviar sugestão</button>
             <button onClick={() => { setMenu(false); setSugAberto('minhas'); }}><Icon n="history" />Minhas sugestões{sug.nao_vistas > 0 && <em className="sug-n">{sug.nao_vistas}</em>}</button>
@@ -280,6 +290,7 @@ function Shell() {
           <Route path="*" element={<Navigate to={menuVisivel(pode, triagem)[0]?.itens[0]?.to || '/log-acesso'} replace />} />
         </Routes>
       </main>
+      {senhaAberta && <TrocarSenhaDialog onClose={() => setSenhaAberta(false)} />}
       {sugAberto && <SugestaoDialog aba={sugAberto} telas={telas} telaAtual={telaAtual} naoVistas={sug.nao_vistas} onVisto={() => setSug((x) => ({ ...x, nao_vistas: 0 }))} onClose={() => setSugAberto(null)} />}
     </div>
   );

@@ -21,7 +21,7 @@ const CACHE_MS = 15000;
 export async function acessoDo(id) {
   const c = cache.get(id);
   if (c && Date.now() - c.em < CACHE_MS) return c.dados;
-  const r = await one(`SELECT u.id, u.ativo, u.perfil, u.perfil_id, p.nome perfil_nome, p.admin, p.permissoes
+  const r = await one(`SELECT u.id, u.ativo, u.perfil, u.perfil_id, u.trocar_senha, p.nome perfil_nome, p.admin, p.permissoes
                          FROM usuarios u LEFT JOIN perfis p ON p.id = u.perfil_id WHERE u.id=?`, [id]);
   let dados = null;
   if (r) {
@@ -29,7 +29,7 @@ export async function acessoDo(id) {
     if (typeof perm === 'string') { try { perm = JSON.parse(perm); } catch { perm = {}; } }
     // sem perfil ligado (banco antigo antes do db:init): vale o perfil legado
     const admin = r.perfil_id ? !!r.admin : r.perfil === 'admin';
-    dados = { ativo: !!r.ativo, perfil_id: r.perfil_id, perfil_nome: r.perfil_nome || (admin ? 'Administrador' : 'Operador'), admin, permissoes: perm || {} };
+    dados = { ativo: !!r.ativo, trocar_senha: !!r.trocar_senha, perfil_id: r.perfil_id, perfil_nome: r.perfil_nome || (admin ? 'Administrador' : 'Operador'), admin, permissoes: perm || {} };
   }
   cache.set(id, { em: Date.now(), dados });
   return dados;
@@ -40,7 +40,7 @@ export const esquecerAcessos = () => cache.clear();
 async function completar(user) {
   const a = await acessoDo(user.id);
   if (!a || !a.ativo) return null;
-  return { ...user, perfil: a.admin ? 'admin' : 'operador', perfil_id: a.perfil_id, perfil_nome: a.perfil_nome, admin: a.admin, permissoes: a.admin ? {} : a.permissoes };
+  return { ...user, perfil: a.admin ? 'admin' : 'operador', perfil_id: a.perfil_id, perfil_nome: a.perfil_nome, admin: a.admin, permissoes: a.admin ? {} : a.permissoes, trocar_senha: a.trocar_senha };
 }
 
 /** Aceita "Authorization: Bearer" ou ?token= (necessário para <img src> do ao vivo). */
@@ -62,7 +62,21 @@ export async function requireAuth(req, res, next) {
     if (req.user) req.user.sid = user.sid || null;
   } catch (e) { return next(e); }
   if (!req.user) return res.status(401).json({ erro: 'Usuário inativo ou removido. Procure o administrador.' });
+  // senha inicial (dada pelo administrador): até trocar, só as rotas de /api/auth (trocar a senha, /me, sair)
+  if (req.user.trocar_senha && !req.originalUrl.startsWith('/api/auth/')) {
+    return res.status(403).json({ erro: 'Troque a sua senha antes de continuar.', codigo: 'trocar_senha' });
+  }
   next();
+}
+
+/** Regras da senha escolhida pela própria pessoa. Devolve o erro ou null. */
+export function regraSenha(nova, { usuario, atual } = {}) {
+  if (nova.length < 8) return 'A nova senha precisa ter pelo menos 8 caracteres.';
+  if (!/[A-Za-zÀ-ÿ]/.test(nova) || !/\d/.test(nova)) return 'Use letras e números na nova senha.';
+  if (atual && nova === atual) return 'A nova senha precisa ser diferente da atual.';
+  if (usuario && nova.toLowerCase().includes(String(usuario).toLowerCase())) return 'A senha não pode conter o seu usuário.';
+  if (/^pumatronix/i.test(nova) || /^(12345678|senha123|password)/i.test(nova)) return 'Senha fácil demais: escolha outra.';
+  return null;
 }
 
 /** O usuário (req.user) tem o item no nível pedido? */
@@ -165,3 +179,23 @@ authRouter.post('/sessoes/:id([0-9a-f]{32})/encerrar', requireAuth, exige('usuar
 });
 
 authRouter.get('/me', requireAuth, (req, res) => res.json({ usuario: req.user }));
+
+// Troca da própria senha (menu do usuário, e obrigatória no primeiro acesso com senha inicial)
+authRouter.post('/senha', requireAuth, async (req, res, next) => {
+  try {
+    const atual = String(req.body?.atual || '');
+    const nova = String(req.body?.nova || '');
+    const u = await one('SELECT id, usuario, nome, senha_hash FROM usuarios WHERE id=?', [req.user.id]);
+    if (!u) return res.status(404).json({ erro: 'Usuário não encontrado.' });
+    if (!(await bcrypt.compare(atual, u.senha_hash))) {
+      await logAcesso(u.id, u.usuario, 'falha', 'Troca de senha: senha atual incorreta', req);
+      return res.status(400).json({ erro: 'A senha atual não confere.', campo: 'atual' });
+    }
+    const problema = regraSenha(nova, { usuario: u.usuario, atual });
+    if (problema) return res.status(400).json({ erro: problema, campo: 'nova' });
+    await q('UPDATE usuarios SET senha_hash=?, trocar_senha=0, senha_trocada_em=NOW(), tentativas_falha=0, bloqueado_ate=NULL WHERE id=?', [await bcrypt.hash(nova, 10), u.id]);
+    cache.delete(u.id);
+    await logAcesso(u.id, u.usuario, 'senha', req.user.trocar_senha ? 'Trocou a senha inicial (primeiro acesso)' : 'Trocou a senha', req);
+    res.json({ ok: true, usuario: await completar({ id: u.id, usuario: u.usuario, nome: u.nome, sid: req.user.sid || undefined }) });
+  } catch (e) { next(e); }
+});

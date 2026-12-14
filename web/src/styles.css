@@ -1870,3 +1870,26 @@ tr.inativo td { opacity: .55; }
 .dc-sub { margin: 4px 16px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
 .dc-mot { margin: 4px 16px 14px 32px; padding: 0; font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
 @media (max-width: 1200px) { .dc-caminho { grid-template-columns: 1fr; } .dc-seta { transform: rotate(90deg); } .dc-2col { grid-template-columns: 1fr; } }
+
+/* Trocar a senha (primeiro acesso e menu do usuário) */
+.ts-card { width: min(470px, 100%); }
+.ts-txt { font-size: 14px; color: #D3DEEC; margin: -4px 0 14px; line-height: 1.45; }
+.ts-regras { list-style: none; margin: 4px 0 12px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 13px; }
+.ts-regras li { display: flex; align-items: center; gap: 6px; opacity: .75; }
+.ts-regras li .i { width: 14px; height: 14px; flex: none; }
+.ts-regras li.ok { opacity: 1; }
+.ts-form.lg .ts-regras li .i { color: #8FA3BC; } .ts-form.lg .ts-regras li.ok .i { color: #4ADE80; }
+.ts-form.dlg .ts-regras li .i { color: var(--muted); } .ts-form.dlg .ts-regras li.ok .i { color: var(--ok); } .ts-form.dlg .ts-regras li.ok { color: var(--text); }
+.ts-erro { margin: 0 0 12px; padding: 8px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; background: rgba(214,69,69,.16); color: #FFB4B4; border: 1px solid rgba(214,69,69,.45); }
+.ts-form.dlg .ts-erro { background: var(--bad-bg); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); margin: 0 16px 12px; }
+.ts-sair { margin-top: 12px; font-size: 13px; color: #C8D5E6; text-align: center; }
+.ts-form.dlg { padding-top: 6px; }
+.ts-form.dlg .field { margin: 12px 16px 0; }
+.ts-form.dlg label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; color: var(--text); }
+.ts-form.dlg .inp { position: relative; }
+.ts-form.dlg .inp > .i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--muted); }
+.ts-form.dlg .inp input { width: 100%; height: 38px; padding: 0 40px 0 36px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; }
+.ts-form.dlg .inp input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); }
+.ts-form.dlg .inp button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border: 0; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.ts-form.dlg .inp button .i { width: 16px; height: 16px; }
+.ts-form.dlg .ts-regras { margin: 12px 16px 14px; color: var(--muted); }

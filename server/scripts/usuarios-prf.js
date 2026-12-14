@@ -1,10 +1,11 @@
 // Cria os usuários da PRF (lista enviada pelo Deleon em 08/12/2026) com o perfil Agente.
 // Uso (no servidor, na pasta /opt/seguranca-viaria/server, como o usuário do serviço):
 //   sudo -u svapp node scripts/usuarios-prf.js --senha <senha inicial>   cria quem ainda não existe
-//   node scripts/usuarios-prf.js --senha <senha> --resetar-senha    também volta a senha de quem já existe
-//   node scripts/usuarios-prf.js --senha <senha> --perfil "Supervisor de triagem"
+//   sudo -u svapp node scripts/usuarios-prf.js --senha <senha> --resetar-senha   também volta a senha de quem já existe
+//   sudo -u svapp node scripts/usuarios-prf.js --senha <senha> --exigir-troca    quem já existe troca a senha no próximo acesso
+//   sudo -u svapp node scripts/usuarios-prf.js --senha <senha> --perfil "Supervisor de triagem"
 // Login = parte do e-mail antes do @ (ex.: danilo.carvalho). Rodar de novo não duplica nada.
-// A senha não fica no código: vai pela linha de comando. Peça a cada um para trocar no primeiro acesso.
+// A senha não fica no código: vai pela linha de comando. Quem é criado aqui troca a senha no primeiro acesso.
 import 'dotenv/config';
 import fs from 'node:fs';
 import mysql from 'mysql2/promise';
@@ -27,6 +28,7 @@ const arg = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : nu
 const senha = arg('--senha');
 const perfilNome = arg('--perfil') || 'Agente';
 const resetar = args.includes('--resetar-senha');
+const exigir = args.includes('--exigir-troca'); // quem já existe também troca a senha no próximo acesso
 if (!senha || senha.length < 6) {
   console.error('Informe a senha inicial (mín. 6 caracteres): node scripts/usuarios-prf.js --senha <senha>');
   process.exit(1);
@@ -62,12 +64,15 @@ for (const [nome, emailBruto] of USUARIOS) {
   const usuario = email.split('@')[0];
   const [[ja]] = await conn.query('SELECT id, ativo FROM usuarios WHERE usuario=?', [usuario]);
   if (!ja) {
-    await conn.query('INSERT INTO usuarios (usuario, nome, email, perfil, perfil_id, senha_hash) VALUES (?,?,?,?,?,?)',
+    await conn.query('INSERT INTO usuarios (usuario, nome, email, perfil, perfil_id, senha_hash, trocar_senha) VALUES (?,?,?,?,?,?,1)',
       [usuario, nome, email, perfil.admin ? 'admin' : 'operador', perfil.id, hash]);
     res.push([usuario, email, 'criado']);
   } else if (resetar) {
-    await conn.query('UPDATE usuarios SET senha_hash=?, tentativas_falha=0, bloqueado_ate=NULL, ativo=1 WHERE id=?', [hash, ja.id]);
-    res.push([usuario, email, 'já existia: senha redefinida']);
+    await conn.query('UPDATE usuarios SET senha_hash=?, tentativas_falha=0, bloqueado_ate=NULL, ativo=1, trocar_senha=1 WHERE id=?', [hash, ja.id]);
+    res.push([usuario, email, 'já existia: senha redefinida (troca no próximo acesso)']);
+  } else if (exigir) {
+    await conn.query('UPDATE usuarios SET trocar_senha=1 WHERE id=?', [ja.id]);
+    res.push([usuario, email, 'já existia: vai trocar a senha no próximo acesso']);
   } else {
     res.push([usuario, email, `já existia: não mexido${ja.ativo ? '' : ' (está inativo)'}`]);
   }
