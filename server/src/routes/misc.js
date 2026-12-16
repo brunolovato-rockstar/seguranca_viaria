@@ -107,7 +107,8 @@ miscRouter.get('/diagnostico/brutos', exige('diagnostico'), async (req, res) => 
   const rows = await q(`SELECT b.id, b.camera_id, c.codigo camera_codigo, b.origem, b.codigo, b.recebido_em, b.imagens, b.evento_id, b.erro,
       LEFT(b.payload, ${req.query.full ? 60000 : 1500}) payload
     FROM eventos_brutos b LEFT JOIN cameras c ON c.id=b.camera_id ORDER BY b.id DESC LIMIT ?`, [Math.min(Number(req.query.limit) || 100, 500)]);
+  // códigos recebidos nas últimas 24 h (usa o índice da data; a tabela inteira pode ter milhões de linhas)
   const codigos = await q(`SELECT codigo, COUNT(*) n, MAX(recebido_em) ultimo, SUM(evento_id IS NULL) sem_mapa
-    FROM eventos_brutos GROUP BY codigo ORDER BY ultimo DESC`);
+    FROM eventos_brutos WHERE recebido_em >= NOW() - INTERVAL 1 DAY GROUP BY codigo ORDER BY ultimo DESC`);
   res.json({ rows, codigos });
 });

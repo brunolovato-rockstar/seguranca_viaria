@@ -29,7 +29,9 @@ export const DEFS = [
   { grupo: 'registros', chave: 'salvarAnpr', tipo: 'bool', nome: 'Salvar todas as leituras de placa (LPR)',
     desc: 'Desligado, só as infrações viram registro. As placas lidas continuam sendo usadas na velocidade média, mas as passagens sem infração não ficam guardadas (economiza disco).' },
   { grupo: 'registros', chave: 'satRetencaoDias', tipo: 'int', min: 1, max: 90, unidade: 'dias', nome: 'Guardar os veículos individuais do SAT por',
-    desc: 'Os totais de 5 em 5 minutos (gráficos do Tráfego) ficam sempre.' },
+    desc: 'Os totais de 5 em 5 minutos (gráficos do Tráfego) ficam por 400 dias.' },
+  { grupo: 'registros', chave: 'brutosRetencaoDias', tipo: 'int', min: 1, max: 90, unidade: 'dias', nome: 'Guardar o texto bruto dos envios das câmeras por',
+    desc: 'Usado só no Diagnóstico (o que a câmera mandou, como chegou). Os registros, fotos e histórico não são afetados.' },
 
   { grupo: 'uso', chave: 'presencaAlertaUsuarios', tipo: 'int', min: 1, max: 1000, unidade: 'usuários', nome: 'Avisar "servidor carregado" a partir de' },
   { grupo: 'uso', chave: 'redeLimiteMbps', tipo: 'int', min: 0, max: 100000, unidade: 'Mbps', nome: 'Velocidade de saída do link do servidor',

@@ -27,6 +27,7 @@ import { carregarConfiguracoes } from './services/configuracoes.js';
 import { iniciarTelemetria, medirRequisicoes } from './services/telemetria.js';
 import { iniciarLimpezaSat } from './services/sat.js';
 import { iniciarLimpeza } from './services/velocidadeMedia.js';
+import { iniciarRetencao } from './services/retencao.js';
 import { itsapiRouter } from './dahua/itsapi.js';
 import { itscamRouter } from './pumatronix/itscam.js';
 import { attachWs } from './ws.js';
@@ -99,6 +100,7 @@ server.listen(config.port, async () => {
     await startAll();
     iniciarLimpeza();
     iniciarLimpezaSat();
+    iniciarRetencao();
     iniciarGravacoes();
     iniciarClipes();
     iniciarTelemetria();

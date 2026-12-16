@@ -43,11 +43,11 @@ function Integracao() {
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '440px 1fr', gap: 16, alignItems: 'start' }}>
         <div className="panel">
-          <div className="panel-h">Códigos recebidos</div>
+          <div className="panel-h">Códigos recebidos<span className="r muted">últimas 24 h</span></div>
           <table>
             <thead><tr><th>Código</th><th>Qtde</th><th>Situação</th></tr></thead>
             <tbody>
-              {!d.codigos.length && <tr><td colSpan={3} className="empty">Nada recebido ainda.</td></tr>}
+              {!d.codigos.length && <tr><td colSpan={3} className="empty">Nada recebido nas últimas 24 h.</td></tr>}
               {d.codigos.map((c) => (
                 <tr key={c.codigo}><td className="mono" style={{ fontSize: 12.5 }}>{c.codigo}</td><td>{c.n}</td>
                   <td>{Number(c.sem_mapa) === Number(c.n) ? <span className="badge st-warn" title="Inclua em analitico_codigos para virar registro">sem mapeamento</span> : <span className="badge st-ok">vira registro</span>}</td></tr>

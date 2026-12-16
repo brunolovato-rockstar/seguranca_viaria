@@ -67,10 +67,55 @@ sudo systemctl daemon-reload && sudo systemctl enable --now seguranca-viaria
 sudo visudo -f /etc/sudoers.d/seguranca-viaria      # cole a linha da sua VPN (ver sudoers-seguranca-viaria)
 ```
 
-Acesse `http://IP-DO-SERVIDOR` (porta 80; o instalador pergunta a porta, padrão 80 — em servidor já instalado use `PORT=80` no `.env` e rode o `atualizar.sh`). Em **Diagnóstico → Sistema e log** ficam o log ao vivo,
+Acesse `http://IP-DO-SERVIDOR` (porta 80; o instalador pergunta a porta, padrão 80 — em servidor já instalado use `PORT=80` no `.env` e rode o `atualizar.sh`). Com domínio e HTTPS, veja a seção 4.1 (o sistema passa para a porta 3001 atrás do Caddy). Em **Diagnóstico → Sistema e log** ficam o log ao vivo,
 o teste de rede da câmera e os botões Reconectar câmeras / Reiniciar VPN / Reiniciar servidor.
 
 Log também em `journalctl -u seguranca-viaria -f` e em `server/storage/logs/servidor-AAAA-MM-DD.log`.
+
+## 4.1 HTTPS (Caddy na frente do sistema)
+
+Com um domínio apontando para o servidor, o Caddy atende nas portas 80 e 443, gera e renova sozinho o certificado
+(Let's Encrypt) e repassa para o sistema na porta interna 3001. A 3001 **não** é aberta no Security Group.
+
+```
+Pessoas / PRF ──443 (HTTPS)──▶ Caddy ──127.0.0.1:3001──▶ Sistema
+Câmeras ────────80 (HTTP)────▶ Caddy ──127.0.0.1:3001──▶ Sistema   (só /itscam/* e /NotificationInfo/*)
+```
+
+**Atenção:** as câmeras (ITSCAM e Dahua push) enviam por HTTP e não seguem redirecionamento. Os caminhos delas não podem
+redirecionar para HTTPS, senão os eventos param de chegar (velocidade média e SAT ficam sem dados). O `Caddyfile`
+desta pasta já trata isso.
+
+1. Security Group da AWS: portas **80 e 443** liberadas (a 80 também serve para emitir o certificado).
+2. Sistema na porta interna (libera a 80 para o Caddy):
+
+   ```bash
+   sudo sed -i 's/^PORT=.*/PORT=3001/' /opt/seguranca-viaria/server/.env
+   sudo systemctl restart seguranca-viaria
+   curl -fsS localhost:3001/api/health
+   ```
+
+3. Instalar o Caddy e usar o `Caddyfile` desta pasta (troque o domínio se for outro):
+
+   ```bash
+   sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https curl
+   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+   sudo apt update && sudo apt install -y caddy
+   sudo cp /opt/seguranca-viaria/deploy/linux/Caddyfile /etc/caddy/Caddyfile
+   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl restart caddy
+   ```
+
+4. Conferir:
+
+   ```bash
+   sudo journalctl -u caddy --since "5 min ago" --no-pager | grep -i obtained              # certificado emitido
+   curl -sI http://DOMINIO | head -1                                                       # 308 → https (pessoas)
+   curl -s -o /dev/null -w "%{http_code}\n" http://DOMINIO/itscam/teste                   # 404 = chegou ao sistema (câmeras)
+   sudo mysql seguranca_viaria -e "SELECT camera_id, MAX(recebido_em) FROM eventos_brutos WHERE recebido_em > NOW() - INTERVAL 1 HOUR GROUP BY camera_id"
+   ```
+
+Voltar sem HTTPS: `sudo systemctl disable --now caddy`, `PORT=80` no `.env` e `sudo systemctl restart seguranca-viaria`.
 
 ## 5. Atualizar depois (a cada push no GitHub)
 

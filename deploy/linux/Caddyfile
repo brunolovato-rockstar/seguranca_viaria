@@ -1,0 +1,23 @@
+# Caddy na frente do sistema: HTTPS (certificado Let's Encrypt automático) para as pessoas e a API da PRF,
+# HTTP liberado só nos caminhos em que as câmeras enviam eventos. O sistema fica em 127.0.0.1:3001 (PORT=3001 no .env).
+# Instalar: deploy/linux/INSTALAR.md, seção 4.1. Troque o nome do site se o domínio for outro.
+{
+	auto_https disable_redirects
+}
+
+segurancaviaria.pumatronix.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:3001
+}
+
+# Câmeras enviam por HTTP (sem TLS), pelo nome ou pelo IP: estes caminhos não podem redirecionar.
+# /itscam/* = ITSCAM (Cliente REST API, inclusive SAT) · /NotificationInfo/* = Dahua ITSAPI (push)
+http://segurancaviaria.pumatronix.com, :80 {
+	@cameras path /itscam/* /NotificationInfo/*
+	handle @cameras {
+		reverse_proxy 127.0.0.1:3001
+	}
+	handle {
+		redir https://segurancaviaria.pumatronix.com{uri} 308
+	}
+}
