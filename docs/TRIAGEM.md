@@ -354,6 +354,11 @@ stateDiagram-v2
   - **Só os dados por padrão.** Com "Enviar fotos e vídeo pela API da PRF" desligado (Sistema → Configurações → Integração PRF (API), `.env` `PRF_MIDIA=0`), os campos `imagens`, `video` e `video_infracao_s` não aparecem e as rotas de foto e vídeo respondem 403.
   - Ligado, os aprovados voltam a trazer os links; os descartados nunca trazem mídia.
   - `/status` informa `midia: true|false`; `/lotes` informa `aprovados` e `descartados` (e `registros` = soma).
+  - `/lotes?situacao=liberado|coletado|confirmado|pendente` filtra a lista (`pendente` = ainda sem confirmação).
+  - **Confirmação de recebimento (sugerida à PRF, opcional):** `POST /lotes/{id}/confirmar`, corpo opcional `{ "registros": N }`.
+    - Só depois de todos os registros do lote entregues (senão 409 com `faltam`); com `registros` diferente do total, 409.
+    - Grava `lotes.confirmado_em` e `confirmado_por` (nome do token); repetir devolve 200 com `ja_confirmado: true`.
+    - Na tela Lotes o lote aparece como **Confirmado pela PRF**. Um reenvio posterior (placa corrigida) sai pelo cursor normalmente.
 
 - Cada registro de `/api/prf/v1/registros` ganha:
   - `lote: { id, dia }`

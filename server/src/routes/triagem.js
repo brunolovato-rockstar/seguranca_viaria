@@ -158,7 +158,8 @@ triagemRouter.get('/painel', exige('triagem_painel'), envolve(async (req, res) =
 triagemRouter.get('/lotes', exige('triagem_lotes'), envolve(async (req, res) => {
   const dias = Math.min(365, Math.max(1, Number(req.query.dias) || 30));
   const w = ['l.dia >= CURDATE() - INTERVAL ? DAY']; const p = [dias];
-  if (['aberto', 'liberado', 'coletado'].includes(req.query.status)) { w.push('l.status=?'); p.push(req.query.status); }
+  if (req.query.status === 'confirmado') w.push('l.confirmado_em IS NOT NULL');
+  else if (['aberto', 'liberado', 'coletado'].includes(req.query.status)) { w.push('l.status=?'); p.push(req.query.status); }
   if (req.query.chave) { w.push('l.chave=?'); p.push(req.query.chave); }
   const rows = await q(`SELECT l.*, DATE_FORMAT(l.dia, '%Y-%m-%d') dia, a.nome analitico_nome, a.grupo analitico_grupo,
       (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.status_prf='enviado') coletados,

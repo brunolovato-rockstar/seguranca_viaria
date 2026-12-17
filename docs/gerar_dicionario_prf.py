@@ -152,6 +152,7 @@ a cada 1 minuto:
         r = GET /api/prf/v1/registros?desde=<desde>&limite=500
         gravar/atualizar cada registro de r.registros pelo id
         (situacao = "aprovado" ou "descartado")
+        (sugerido) ao fechar um lote inteiro: POST /lotes/{id}/confirmar
         desde = r.proximo        (guardar só depois de gravar)
     enquanto r.ha_mais"""
 
@@ -185,8 +186,9 @@ s.append(tabela([['Rota', 'Retorna'],
                  ['GET /api/prf/v1/status', 'Teste de conexão e do token: ' + M('{ ok, versao, servidor_em, token, midia }')],
                  ['GET /api/prf/v1/registros', 'Registros liberados (aprovados e descartados), em ordem de liberação (parâmetros abaixo)'],
                  ['GET /api/prf/v1/registros/{id}', 'Um registro, no mesmo formato'],
-                 ['GET /api/prf/v1/lotes?dias=7', 'Lotes liberados e coletados: ' + M('{ lotes: [ { id, analitico, dia, situacao, registros, aprovados, descartados, coletados, liberado_em, coletado_em } ] }')],
+                 ['GET /api/prf/v1/lotes?dias=7', 'Lotes fechados: ' + M('{ lotes: [ { id, analitico, dia, situacao, registros, aprovados, descartados, coletados, liberado_em, coletado_em, confirmado_em } ] }') + '. Filtro opcional ' + M('situacao') + ' = liberado, coletado, confirmado ou pendente'],
                  ['GET /api/prf/v1/lotes/{id}', 'Os registros de um lote (alternativa ao cursor por ' + M('desde') + ')'],
+                 ['POST /api/prf/v1/lotes/{id}/confirmar', '<b>Sugerido.</b> Confirma que o sistema da PRF gravou todos os registros do lote. Corpo opcional ' + M('{ "registros": N }') + '. Resposta: ' + M('{ id, situacao: "confirmado", registros, confirmado_em }')],
                  ['GET /api/prf/v1/analiticos', 'Tabela de códigos de infração: ' + M('{ analiticos: [ { codigo, nome } ] }')]],
                 [74 * mm, 106 * mm]))
 s.append(Spacer(1, 6))
@@ -281,6 +283,7 @@ s.append(KeepTogether([Paragraph('Erros', H2), tabela([['HTTP', 'Quando', 'O que
                  ['400', 'desde em formato inválido', 'Envie ISO 8601, ex.: 2026-12-02T00:00:00-03:00 (codifique o “+” como %2B)'],
                  ['401', 'Token ausente, inválido ou revogado', 'Peça um novo token ao administrador'],
                  ['404', 'Registro inexistente ou ainda não liberado (o lote dele não fechou)', 'Siga para o próximo'],
+                 ['409', 'Confirmação de um lote com registros ainda não coletados, ou com quantidade diferente', 'Colete o lote (GET /lotes/{id}) e confirme de novo'],
                  ['500', 'Falha temporária no servidor', 'Tente de novo em instantes, com o mesmo desde']],
                 [16 * mm, 64 * mm, 100 * mm])]))
 s.append(Spacer(1, 3))
@@ -296,7 +299,8 @@ s.append(KeepTogether([Paragraph('Histórico de versões', H2), tabela([
     ['1.3', '08/12/2026', 'Triagem com lotes diários por tipo de infração: campos lote, revisado_por, revisado_em; rotas /lotes e /lotes/{id}.'],
     ['1.4', '10/12/2026', 'Enquadramentos confirmados pelo agente (enquadramentos) e registros da mesma passagem (registros_juntados).'],
     ['1.5', '14/12/2026', 'Entrega também os descartados: campos situacao e descarte; /lotes com aprovados e descartados. '
-                          'Só os dados: imagens, video e video_infracao_s deixam de vir (rotas de mídia desativadas no servidor).']],
+                          'Só os dados: imagens, video e video_infracao_s deixam de vir (rotas de mídia desativadas no servidor). '
+                          'Filtro /lotes?situacao= e confirmação de recebimento do lote (POST /lotes/{id}/confirmar, sugerida).']],
     [16 * mm, 22 * mm, 142 * mm], mono0=False)]))
 
 doc.build(s, onFirstPage=page, onLaterPages=page)

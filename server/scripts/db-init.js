@@ -104,6 +104,8 @@ await addCol('evento_log', 'duracao_s', 'DECIMAL(10,1) NULL');
 await addCol('evento_imagens', 'tarjas', 'JSON NULL'); // áreas ocultadas na imagem (motorista, passageiros)
 await addCol('eventos', 'juntado_a', 'BIGINT UNSIGNED NULL'); // mesma passagem (enquadramentos)
 await addCol('eventos', 'enq_definido', 'TINYINT(1) NOT NULL DEFAULT 0'); // o agente mexeu no enquadramento
+await addCol('lotes', 'confirmado_em', 'DATETIME NULL'); // API PRF: confirmação de recebimento do lote
+await addCol('lotes', 'confirmado_por', 'VARCHAR(80) NULL');
 // troca de senha no primeiro acesso: quem ainda não entrou nenhuma vez (senha inicial dada por alguém) troca ao entrar
 if (await addCol('usuarios', 'trocar_senha', 'TINYINT(1) NOT NULL DEFAULT 0')) {
   const [r] = await conn.query('UPDATE usuarios SET trocar_senha=1 WHERE ultimo_acesso IS NULL');

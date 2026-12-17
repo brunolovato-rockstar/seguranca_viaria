@@ -6,7 +6,8 @@ import { bus, useApp } from '../App.jsx';
 import { AN_ICON, Head, Icon, Plate, PrfBadge, fmtDT, groupOf } from '../ui.jsx';
 import EventModal from '../components/EventModal.jsx';
 
-const SIT = { aberto: ['st-acc', 'Aberto'], liberado: ['st-warn', 'Liberado · aguardando coleta'], coletado: ['st-ok', 'Coletado pela PRF'] };
+const SIT = { aberto: ['st-acc', 'Aberto'], liberado: ['st-warn', 'Liberado · aguardando coleta'], coletado: ['st-ok', 'Coletado pela PRF'], confirmado: ['st-ok', 'Confirmado pela PRF'] };
+const sitDe = (l) => (l.confirmado_em ? 'confirmado' : l.status);
 const diaBr = (d) => (d ? d.split('-').reverse().join('/') : '—');
 
 export default function TriagemLotes() {
@@ -27,7 +28,7 @@ export default function TriagemLotes() {
   return (
     <>
       <Head crumb="Triagem" title="Lotes de envio">
-        <div className="segtabs">{[['', 'Todos'], ['aberto', 'Abertos'], ['liberado', 'Liberados'], ['coletado', 'Coletados']].map(([v, n]) => <button key={v} className={f.status === v ? 'on' : ''} onClick={() => setF({ ...f, status: v })}>{n}</button>)}</div>
+        <div className="segtabs">{[['', 'Todos'], ['aberto', 'Abertos'], ['liberado', 'Liberados'], ['coletado', 'Coletados'], ['confirmado', 'Confirmados']].map(([v, n]) => <button key={v} className={f.status === v ? 'on' : ''} onClick={() => setF({ ...f, status: v })}>{n}</button>)}</div>
         <select className="btn" value={f.dias} onChange={(e) => setF({ ...f, dias: Number(e.target.value) })}><option value={7}>7 dias</option><option value={30}>30 dias</option><option value={90}>90 dias</option></select>
       </Head>
       {d && <p className="cfg-nota">Um lote por tipo de infração e por dia. O que é <b>aprovado ou descartado</b> entra no lote aberto do dia (a PRF recebe os dois, com a situação de cada um); às <b>{d.hora}h</b> a rotina da noite fecha os lotes e eles ficam liberados para a PRF coletar pela API. Lote de hoje: <b>{diaBr(d.dia_atual)}</b>.</p>}
@@ -42,7 +43,7 @@ export default function TriagemLotes() {
                   <td className="mono">#{l.id}</td>
                   <td><Icon n={AN_ICON[l.chave]} style={{ color: groupOf(l.analitico_grupo).c, width: 15, height: 15, verticalAlign: -3 }} /> {l.analitico_nome || l.chave}</td>
                   <td className="mono">{diaBr(l.dia)}</td>
-                  <td><span className={`badge ${SIT[l.status][0]}`}>{SIT[l.status][1]}</span></td>
+                  <td><span className={`badge ${SIT[sitDe(l)][0]}`} title={l.confirmado_em ? `A PRF confirmou pela API que gravou o lote (${fmtDT(l.confirmado_em)}${l.confirmado_por ? ` · ${l.confirmado_por}` : ''})` : undefined}>{SIT[sitDe(l)][1]}</span></td>
                   <td>{l.registros}</td>
                   <td>{l.aprovados ? <span className="badge st-ok">{l.aprovados}</span> : <span className="muted">0</span>}</td>
                   <td>{l.descartados ? <span className="badge st-bad">{l.descartados}</span> : <span className="muted">0</span>}</td>

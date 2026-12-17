@@ -14,7 +14,7 @@ import { fotoComTarjas } from '../services/tarjas.js';
 import { dosRegistros } from '../services/enquadramento.js';
 
 export const prfRouter = express.Router();
-const VERSAO = '1.5'; // 1.5: descartados também (situacao, descarte) e mídia opcional (prfMidia) · 1.4: enquadramentos e registros_juntados · 1.3: lote (triagem) e revisado_por em cada registro; consulta de lotes
+const VERSAO = '1.5'; // 1.5: descartados também (situacao, descarte), mídia opcional (prfMidia), /lotes?situacao= e confirmação de recebimento do lote · 1.4: enquadramentos e registros_juntados · 1.3: lote (triagem) e revisado_por em cada registro; consulta de lotes
 
 export const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 
@@ -208,16 +208,24 @@ prfRouter.get('/registros', envolve(async (req, res) => {
 }));
 
 // Lotes da triagem (um por tipo de infração e dia): a PRF pode acompanhar o que já foi liberado
+// situacao: liberado = ainda há registros a pegar · coletado = tudo entregue, sem confirmação · confirmado = a PRF confirmou que gravou
+const SIT_LOTE = { liberado: "l.status='liberado'", coletado: "l.status='coletado' AND l.confirmado_em IS NULL", confirmado: 'l.confirmado_em IS NOT NULL',
+  pendente: 'l.confirmado_em IS NULL' };
+const sitLote = (l) => (l.confirmado_em ? 'confirmado' : l.status);
+
 prfRouter.get('/lotes', envolve(async (req, res) => {
   const dias = Math.min(90, Math.max(1, parseInt(req.query.dias, 10) || 7));
-  const rows = await q(`SELECT l.id, l.chave, a.nome analitico_nome, l.dia, l.status, l.fechado_em, l.coletado_em,
+  const sit = String(req.query.situacao || '');
+  if (sit && !SIT_LOTE[sit]) { registrar(req, 0, 400); return res.status(400).json({ erro: 'situacao inválida. Use liberado, coletado, confirmado ou pendente.' }); }
+  const rows = await q(`SELECT l.id, l.chave, a.nome analitico_nome, l.dia, l.status, l.fechado_em, l.coletado_em, l.confirmado_em,
       (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem='aprovado') aprovados,
       (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem='descartado') descartados,
       (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.status_prf='enviado') coletados
-    FROM lotes l LEFT JOIN analiticos a ON a.chave=l.chave WHERE l.status<>'aberto' AND l.dia >= CURDATE() - INTERVAL ? DAY ORDER BY l.dia DESC, l.id DESC`, [dias]);
+    FROM lotes l LEFT JOIN analiticos a ON a.chave=l.chave WHERE l.status<>'aberto' AND l.dia >= CURDATE() - INTERVAL ? DAY ${sit ? `AND ${SIT_LOTE[sit]}` : ''}
+    ORDER BY l.dia DESC, l.id DESC`, [dias]);
   registrar(req, rows.length);
-  res.json({ lotes: rows.map((l) => ({ id: l.id, analitico: l.chave, analitico_nome: l.analitico_nome, dia: diaStr(l.dia), situacao: l.status,
-    liberado_em: iso(l.fechado_em), coletado_em: iso(l.coletado_em),
+  res.json({ lotes: rows.map((l) => ({ id: l.id, analitico: l.chave, analitico_nome: l.analitico_nome, dia: diaStr(l.dia), situacao: sitLote(l),
+    liberado_em: iso(l.fechado_em), coletado_em: iso(l.coletado_em), confirmado_em: iso(l.confirmado_em),
     registros: Number(l.aprovados) + Number(l.descartados), aprovados: Number(l.aprovados), descartados: Number(l.descartados), coletados: Number(l.coletados) })) });
 }));
 
@@ -228,6 +236,27 @@ prfRouter.get('/lotes/:id(\\d+)', envolve(async (req, res) => {
   await marcarEntregues(req, rows);
   registrar(req, registros.length);
   res.json({ id: Number(req.params.id), total: registros.length, registros });
+}));
+
+// Confirmação de recebimento (opcional): a PRF avisa que gravou todos os registros do lote. Só depois de tudo entregue.
+// Corpo opcional: { "registros": <quantos gravou> } — se vier diferente do total do lote, a confirmação é recusada.
+prfRouter.post('/lotes/:id(\\d+)/confirmar', envolve(async (req, res) => {
+  const id = Number(req.params.id);
+  const l = await one(`SELECT l.id, l.status, l.confirmado_em, l.confirmado_por,
+      (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem IN ('aprovado','descartado')) total,
+      (SELECT COUNT(*) FROM eventos e WHERE e.lote_id=l.id AND e.triagem IN ('aprovado','descartado') AND e.status_prf<>'enviado') faltam
+    FROM lotes l WHERE l.id=?`, [id]);
+  if (!l || l.status === 'aberto') { registrar(req, 0, 404); return res.status(404).json({ erro: 'Lote não encontrado ou ainda não liberado.' }); }
+  const total = Number(l.total), faltam = Number(l.faltam);
+  if (l.confirmado_em) { registrar(req, 0); return res.json({ id, situacao: 'confirmado', registros: total, confirmado_em: iso(l.confirmado_em), ja_confirmado: true }); }
+  if (faltam) { registrar(req, 0, 409); return res.status(409).json({ erro: `Ainda há ${faltam} registro(s) deste lote não coletado(s). Colete o lote (GET /lotes/${id}) e confirme de novo.`, faltam }); }
+  const n = req.body?.registros;
+  if (n != null && Number(n) !== total) { registrar(req, 0, 409); return res.status(409).json({ erro: `O lote tem ${total} registro(s); a confirmação informou ${Number(n)}. Confira e colete de novo.`, registros: total }); }
+  await q('UPDATE lotes SET confirmado_em=NOW(), confirmado_por=? WHERE id=? AND confirmado_em IS NULL', [req.apiToken.nome.slice(0, 80), id]);
+  const r = await one('SELECT confirmado_em FROM lotes WHERE id=?', [id]);
+  console.log(`[api-prf] lote #${id} confirmado pelo token "${req.apiToken.nome}" (${total} registros)`);
+  registrar(req, total);
+  res.json({ id, situacao: 'confirmado', registros: total, confirmado_em: iso(r.confirmado_em) });
 }));
 
 prfRouter.get('/registros/:id(\\d+)', envolve(async (req, res) => {

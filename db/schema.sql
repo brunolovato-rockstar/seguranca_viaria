@@ -215,6 +215,8 @@ CREATE TABLE IF NOT EXISTS lotes (
   fechado_em      DATETIME     NULL,
   fechado_por     VARCHAR(60)  NULL,               -- usuário ou "rotina"
   coletado_em     DATETIME     NULL,
+  confirmado_em   DATETIME     NULL,               -- PRF confirmou pela API que gravou o lote (opcional)
+  confirmado_por  VARCHAR(80)  NULL,               -- nome do token que confirmou
   INDEX ix_lote_status (status, chave, dia),
   INDEX ix_lote_dia (dia)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
