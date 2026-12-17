@@ -211,7 +211,56 @@ Liga sozinho quando o servidor tem **ffmpeg** e **go2rtc** (seção 6) e a câme
 - O clipe aparece no registro (aba **Vídeo da infração**), na lista de Registros (ícone roxo) e na API da PRF (`video`).
 - Não abre conexão nova com a câmera (usa o vídeo que o go2rtc já recebe) e não reencoda (CPU baixa).
 - Espaço: com o stream principal, ~3–4 MB por clipe. Clipes de infrações **não validadas** saem depois de
-  `CLIPES_RETENCAO_DIAS` (15); os **validados ficam**. O bloco Armazenamento mostra quanto ocupam.
+  `CLIPES_RETENCAO_DIAS` (365 = 1 ano, mínimo 90); os **validados ficam**. O bloco Armazenamento mostra quanto ocupam.
 
 Conferir no log: `journalctl -u seguranca-viaria -f | grep -i clipe` deve mostrar
 `[CAM-01] buffer de clipes ligado`. Para desligar: `CLIPES=0` no `server/.env` e reiniciar.
+
+## 9. Backup completo, zerar e restaurar os registros
+
+Para guardar o histórico (fotos, vídeos e registros servem para outras aplicações) e recomeçar do zero, por exemplo
+quando a câmera muda de lugar. A configuração (câmeras, trechos, analíticos, usuários, tokens da PRF) fica.
+
+1. **Backup, em partes** (pode ser com o sistema ligado; precisa de espaço livre do tamanho do que for copiado):
+
+   ```bash
+   sudo bash /opt/seguranca-viaria/deploy/linux/backup-completo.sh --so-banco               # só banco + índice (pequeno)
+   sudo bash /opt/seguranca-viaria/deploy/linux/backup-completo.sh --mes 2026-12 --sem-video # fotos de um mês
+   sudo bash /opt/seguranca-viaria/deploy/linux/backup-completo.sh --mes 2026-12             # fotos e vídeos de um mês
+   sudo bash /opt/seguranca-viaria/deploy/linux/backup-completo.sh --partes 10G              # tudo, em pedaços de 10 GB
+   ```
+
+   Gera em `/home/ubuntu/backup_sv_AAAAMMDD_HHMM/`: `banco.sql.gz` (banco inteiro), `indice_registros.tsv` (um registro
+   por linha, com o caminho das fotos e do vídeo; abre no Excel), `fotos_AAAA-MM.tar` e `videos_AAAA-MM.tar` (um por
+   mês), `gravacoes.tar`, `sha256.txt` e `LEIAME.txt` (como juntar pedaços e restaurar). No fim mostra o `scp`.
+   Dica: baixe e apague um mês de cada vez (`--mes`), assim nunca precisa de muito espaço livre.
+
+2. **Baixar e conferir** no PC (Prompt de Comando, não PowerShell):
+
+   ```
+   scp -i caminho\da\chave.pem -r ubuntu@segurancaviaria.pumatronix.com:/home/ubuntu/backup_sv_AAAAMMDD_HHMM .
+   ```
+
+   Conferir: `certutil -hashfile fotos_2026-12.tar SHA256` e comparar com o `sha256.txt`. Depois: `sudo rm -rf` da pasta no servidor.
+
+3. **Zerar** (sistema parado; mostra o que vai apagar e pede para digitar `ZERAR`):
+
+   ```bash
+   sudo systemctl stop seguranca-viaria
+   cd /opt/seguranca-viaria/server && sudo -u svapp node scripts/zerar-registros.js
+   sudo systemctl start seguranca-viaria
+   ```
+
+   A numeração dos registros **continua** (não volta ao 1): um registro novo nunca repete o id de um que a PRF já coletou.
+   `--gravacoes` apaga também as gravações manuais do Ao Vivo.
+
+4. **Restaurar** um backup (sistema parado; substitui o banco atual pelo do backup):
+
+   ```bash
+   gunzip -c banco.sql.gz | sudo mysql seguranca_viaria
+   for f in fotos_*.tar videos_*.tar gravacoes.tar; do [ -f "$f" ] && sudo tar -xf "$f" -C /opt/seguranca-viaria/server/storage; done
+   sudo chown -R svapp:svapp /opt/seguranca-viaria/server/storage
+   ```
+
+Antes de zerar, se quiser guardar também os vídeos das infrações **não validadas**, aumente em Configurações
+"Guardar clipes de infrações não validadas por" (padrão 365 dias, mínimo 90): os mais antigos que isso são apagados.

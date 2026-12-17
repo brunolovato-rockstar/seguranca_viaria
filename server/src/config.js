@@ -32,7 +32,7 @@ export const config = {
   clipesPreS: Math.max(1, Number(process.env.CLIPES_ANTES_S || 5)),
   clipesPosS: Math.max(1, Number(process.env.CLIPES_DEPOIS_S || 5)),
   clipesBufferS: Math.max(60, Number(process.env.CLIPES_BUFFER_S || 180)),
-  clipesRetencaoDias: Math.max(1, Number(process.env.CLIPES_RETENCAO_DIAS || 15)),
+  clipesRetencaoDias: Math.max(90, Number(process.env.CLIPES_RETENCAO_DIAS || 365)), // vídeo das não validadas: 1 ano (mínimo 3 meses)
   go2rtcRtsp: process.env.GO2RTC_RTSP || 'rtsp://127.0.0.1:8554',
   // Selo "online" do topo: aviso de servidor carregado e velocidade do link (0 = não mostrar o % de rede)
   // uma sessão por usuário: novo login é recusado enquanto a outra estiver em uso (Configurações → Acesso).
