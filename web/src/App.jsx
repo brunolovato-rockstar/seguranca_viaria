@@ -29,6 +29,7 @@ const VelocidadeMedia = lazy(() => import('./pages/VelocidadeMedia.jsx'));
 const Trafego = lazy(() => import('./pages/Trafego.jsx'));
 const Veiculo = lazy(() => import('./pages/Veiculo.jsx'));
 const Telemetria = lazy(() => import('./pages/Telemetria.jsx'));
+const Backup = lazy(() => import('./pages/Backup.jsx'));
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -149,6 +150,7 @@ const MENU = [
     { to: '/usuarios', icon: 'users', nome: 'Usuários e perfis', p: 'usuarios' },
     { to: '/integracao-prf', icon: 'plug', nome: 'Integração PRF', p: 'integracao_prf', nivel: 'agir' },
     { to: '/configuracoes', icon: 'gear', nome: 'Configurações', p: 'configuracoes', nivel: 'agir' },
+    { to: '/backup', icon: 'disk', nome: 'Armazenamento e backup', p: 'configuracoes', nivel: 'agir' },
     { to: '/sugestoes', icon: 'bulb', nome: 'Sugestões e melhorias', p: 'sugestoes', nx: (x) => x.sugNovas },
   ] },
 ];
@@ -285,6 +287,7 @@ function Shell() {
           <Route path="/usuarios" element={<Prot p="usuarios"><Usuarios /></Prot>} />
           <Route path="/integracao-prf" element={<Prot p="integracao_prf" nivel="agir"><IntegracaoPRF /></Prot>} />
           <Route path="/configuracoes" element={<Prot p="configuracoes" nivel="agir"><Configuracoes /></Prot>} />
+          <Route path="/backup" element={<Prot p="configuracoes" nivel="agir"><Suspense fallback={<div className="empty">Carregando…</div>}><Backup /></Suspense></Prot>} />
           <Route path="/sugestoes" element={<Prot p="sugestoes"><Sugestoes /></Prot>} />
           <Route path="/telemetria" element={<Prot p="telemetria"><Suspense fallback={<div className="empty">Carregando…</div>}><Telemetria /></Suspense></Prot>} />
           <Route path="*" element={<Navigate to={menuVisivel(pode, triagem)[0]?.itens[0]?.to || '/log-acesso'} replace />} />
@@ -298,6 +301,7 @@ function Shell() {
 
 /** Espaço em disco do servidor no rodapé da barra lateral: quanto o sistema ocupa e quanto sobra. */
 function DiscoLateral() {
+  const { pode } = useApp();
   const [d, setD] = useState(null);
   const [aberto, setAberto] = useState(() => localStorage.getItem('sv_disco') === '1');
   const nav = useNavigate();
@@ -323,7 +327,7 @@ function DiscoLateral() {
   const outros = Math.max(0, d.usado - doSistema);
   const pct = (v) => `${Math.max(0, Math.min(100, (v / d.total) * 100))}%`;
   const usoPct = Math.round((d.usado / d.total) * 100);
-  const nivel = d.livre < d.min_livre || usoPct >= 95 ? 'bad' : usoPct >= 85 ? 'warn' : 'ok';
+  const nivel = d.livre < d.min_livre || usoPct >= 80 ? 'bad' : usoPct >= 70 ? 'warn' : 'ok'; // 70% avisa, 80% alerta (Armazenamento e backup)
   const dica = `Disco do servidor: ${fmtBytes(d.usado)} usados de ${fmtBytes(d.total)} (${usoPct}%) · ${fmtBytes(d.livre)} livres\n`
     + partes.map((p) => `${p.nome}: ${fmtBytes(p.v)}`).join('\n') + `\nOutros (sistema operacional e demais arquivos): ${fmtBytes(outros)}`;
   return (
@@ -342,10 +346,10 @@ function DiscoLateral() {
             {partes.map((p) => <li key={p.k}><i className={`dk-${p.k}`} />{p.nome}<span>{p.v == null ? 'calculando…' : fmtBytes(p.v)}</span></li>)}
             <li><i className="dk-out" />Outros<span>{fmtBytes(outros)}</span></li>
           </ul>
-          <button type="button" className="disco-lk" onClick={() => nav('/gravacoes')}>Ver gravações</button>
+          <button type="button" className="disco-lk" onClick={() => nav(pode('configuracoes', 'agir') ? '/backup' : '/gravacoes')}>{pode('configuracoes', 'agir') ? 'Armazenamento e backup' : 'Ver gravações'}</button>
         </div>
       )}
-      {nivel === 'bad' && <div className="disco-alerta">Pouco espaço: novas gravações podem ser recusadas.</div>}
+      {nivel !== 'ok' && <div className="disco-alerta">{usoPct >= 80 ? 'Disco acima de 80%' : 'Disco acima de 70%'}: faça o backup dos meses antigos{pode('configuracoes', 'agir') ? <> em <a onClick={() => nav('/backup')}>Armazenamento e backup</a></> : ''}</div>}
     </div>
   );
 }
@@ -353,7 +357,7 @@ function DiscoLateral() {
 const TELAS = {
   '/dashboard': 'Dashboard', '/ao-vivo': 'Vídeo Ao Vivo', '/gravacoes': 'Gravações', '/registros': 'Registros', '/veiculo': 'Consulta de placa', '/mapa': 'Mapa',
   '/velocidade-media': 'Velocidade Média', '/trafego': 'Tráfego', '/cameras': 'Câmeras', '/analiticos': 'Analíticos',
-  '/diagnostico': 'Diagnóstico', '/log-acesso': 'Log de Acesso', '/usuarios': 'Usuários', '/integracao-prf': 'Integração PRF', '/configuracoes': 'Configurações', '/telemetria': 'Telemetria',
+  '/diagnostico': 'Diagnóstico', '/log-acesso': 'Log de Acesso', '/usuarios': 'Usuários', '/integracao-prf': 'Integração PRF', '/configuracoes': 'Configurações', '/backup': 'Armazenamento e backup', '/telemetria': 'Telemetria',
   '/triagem': 'Painel da triagem', '/triagem/ao-vivo': 'Triagem ao vivo', '/triagem/revisao': 'Revisão', '/triagem/passivo': 'Passivo', '/triagem/lotes': 'Lotes', '/triagem/regras': 'Regras e motivos',
 };
 const mbps = (b) => (b == null ? '—' : `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0).replace('.', ',')} Mbps`);

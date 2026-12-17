@@ -20,6 +20,7 @@ import { veiculosRouter } from './routes/veiculos.js';
 import { integracaoRouter } from './routes/integracao.js';
 import { triagemRouter } from './routes/triagem.js';
 import { usuariosRouter } from './routes/usuarios.js';
+import { backupRouter } from './routes/backup.js';
 import { iniciarTriagem } from './services/triagem.js';
 import { iniciarGravacoes } from './services/gravacao.js';
 import { iniciarClipes } from './services/clipes.js';
@@ -67,6 +68,7 @@ app.use('/api/sat', requireAuth, exige(['trafego', 'mapa', 'ao_vivo']), satRoute
 app.use('/api/gravacoes', requireAuth, exige(['gravacoes', 'ao_vivo']), gravacoesRouter);
 app.use('/api/veiculos', requireAuth, exige('veiculo'), veiculosRouter);
 app.use('/api/triagem', requireAuth, triagemRouter);
+app.use('/api/backup', requireAuth, backupRouter);
 app.use('/api', requireAuth, usuariosRouter);
 app.use('/api', requireAuth, miscRouter);
 app.use('/media', requireAuth, express.static(config.storageDir, { maxAge: '7d' }));

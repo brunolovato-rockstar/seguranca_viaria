@@ -218,6 +218,15 @@ Conferir no log: `journalctl -u seguranca-viaria -f | grep -i clipe` deve mostra
 
 ## 9. Backup completo, zerar e restaurar os registros
 
+**Pela tela (recomendado para o dia a dia):** Sistema → **Armazenamento e backup** (administrador).
+Mostra o disco (alerta em 70% e 80%), quanto cada mês e cada dia ocupam (fotos e vídeos) e quando o disco enche no
+ritmo atual. Fluxo por mês: selecionar os meses → **Gerar backup** (pacote em `server/storage/backups/`) → **Baixar**
+cada arquivo (ou scp + "Já baixei") → **Apagar do servidor** (digitando o mês; nunca apaga o que está em triagem ou indo
+para a PRF) → **Remover do servidor** o pacote. **Restaurar** volta um mês com os mesmos números, sem reenviar à PRF;
+um pacote guardado no PC volta pelo scp para `/tmp/sv-restaurar/` (a tela mostra os comandos).
+
+**Pelo terminal (cópia inteira, para migrar de servidor ou antes de zerar):**
+
 Para guardar o histórico (fotos, vídeos e registros servem para outras aplicações) e recomeçar do zero, por exemplo
 quando a câmera muda de lugar. A configuração (câmeras, trechos, analíticos, usuários, tokens da PRF) fica.
 
